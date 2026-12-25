@@ -1,0 +1,27 @@
+# Exclude bundled runtime, models, binaries, user data, caches, and secrets from Graphify
+mobde3/runtime/
+mobde3/models/
+PhotoCraftData/
+mcp_env/
+__pycache__/
+graphify-out/
+*.exe
+*.dll
+*.pyd
+*.onnx
+*.zip
+*.msi
+*.lock
+*.log
+*.tmp
+*.pyc
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.ico
+mobde3-higgsfield.json
+.env
+*.env
+*secret*
+*token*

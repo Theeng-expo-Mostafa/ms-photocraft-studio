@@ -1,0 +1,29 @@
+# Secrets and local runtime state
+PhotoCraftData/
+*.token
+.env
+.env.*
+*higgsfield*.json
+*.log
+*.lock
+*.m3rg
+test_phase51.py
+
+# Heavy binaries and third-party bundled assets (kept locally only)
+PhotoCraft-Mobde3.exe
+vcruntime140*.dll
+mobde3/
+
+# Local user assets and per-project workspaces
+assets_library/*
+!assets_library/README.md
+projects/*
+!projects/.gitkeep
+
+# Linux/Docker downloaded runtimes & caches
+.local-bin/
+.local-web/
+__pycache__/
+*.pyc
+node_modules/
+graphify-out/cache/

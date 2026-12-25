@@ -1,0 +1,8 @@
+# Lightweight Python dependencies for Docker and 2 GB RAM Linux remotes.
+# Intentionally excludes torch, tensorflow, jax, and CUDA runtimes.
+requests>=2.31.0
+pillow>=10.0.0
+numpy>=1.26.0
+onnxruntime>=1.18.0
+scikit-learn>=1.4.0
+fastembed>=0.3.6

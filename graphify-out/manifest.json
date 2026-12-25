@@ -1,0 +1,200 @@
+{
+  "mcp/server.py": {
+    "mtime": 1798232420.9073198,
+    "seen": 1798232544.8446202,
+    "ast_hash": "f4dd4ec9113a9dd23bc083a0a4aeb0bb",
+    "semantic_hash": ""
+  },
+  "skills/photocraft-studio/agents/studio-operator.yaml": {
+    "mtime": 1798226755.1728723,
+    "seen": 1798226877.3388004,
+    "ast_hash": "e11d2616ab41cddcb8689282fd64765c",
+    "semantic_hash": ""
+  },
+  "skills/photocraft-studio/scripts/check_connection.py": {
+    "mtime": 1798226773.159837,
+    "seen": 1798226877.3388004,
+    "ast_hash": "fad4a98ab0c07c668f531c3f22e1d565",
+    "semantic_hash": ""
+  },
+  "studio-brain/brand_profiles.json": {
+    "mtime": 1798229286.3872068,
+    "seen": 1798229528.9314537,
+    "ast_hash": "4517f6c67b79bb891008ee3299304577",
+    "semantic_hash": ""
+  },
+  "studio-brain/learned_recipes.json": {
+    "mtime": 1798232417.8026512,
+    "seen": 1798232544.8446202,
+    "ast_hash": "2df27680f3dc18f094926a021919a811",
+    "semantic_hash": ""
+  },
+  "ATTRIBUTION.md": {
+    "mtime": 1797080750.5961068,
+    "seen": 1798226877.3388004,
+    "ast_hash": "fc6a49686174d030d284ce2bb75eb17f",
+    "semantic_hash": ""
+  },
+  "PROJECT_MAP.md": {
+    "mtime": 1798232377.7055898,
+    "seen": 1798232544.8446202,
+    "ast_hash": "4bae2ef55c4941c4d18e3ca1a978e658",
+    "semantic_hash": ""
+  },
+  "PROJECT_MEMORY.md": {
+    "mtime": 1798232466.5186775,
+    "seen": 1798232544.8446202,
+    "ast_hash": "07f0d326d4c2dc529820971d9f0188f9",
+    "semantic_hash": ""
+  },
+  "README.txt": {
+    "mtime": 1797193749.9877603,
+    "seen": 1798226877.3388004,
+    "ast_hash": "e7dfaa228f7c43fba2d1f2b8ebb53b73",
+    "semantic_hash": ""
+  },
+  "mcp_photocraft.md": {
+    "mtime": 1798223299.031001,
+    "seen": 1798226877.3388004,
+    "ast_hash": "c26d8a04111784cf293799b7b107d629",
+    "semantic_hash": ""
+  },
+  "portable.txt": {
+    "mtime": 1798224014.7582965,
+    "seen": 1798226877.3388004,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "skills/photocraft-studio/AGENTS.md": {
+    "mtime": 1798226742.8552487,
+    "seen": 1798226877.3388004,
+    "ast_hash": "5c7943157751662a925db227165613c7",
+    "semantic_hash": ""
+  },
+  "skills/photocraft-studio/MEMORY.md": {
+    "mtime": 1798231621.245579,
+    "seen": 1798231637.5307062,
+    "ast_hash": "f7af04cff3a4116def3b5ef96828e66a",
+    "semantic_hash": ""
+  },
+  "skills/photocraft-studio/PROJECT_MAP.md": {
+    "mtime": 1798231623.1221435,
+    "seen": 1798231637.5307062,
+    "ast_hash": "cbe691ef08088e6ef36011f4043b9ee0",
+    "semantic_hash": ""
+  },
+  "skills/photocraft-studio/README.md": {
+    "mtime": 1798226752.3672705,
+    "seen": 1798226877.3388004,
+    "ast_hash": "70f0601e34530cbc7a0521d319bf2fa8",
+    "semantic_hash": ""
+  },
+  "skills/photocraft-studio/SKILL.md": {
+    "mtime": 1798231457.925817,
+    "seen": 1798231637.5307062,
+    "ast_hash": "e7187f3b964fbc34f98427aec0c2f32a",
+    "semantic_hash": ""
+  },
+  "skills/photocraft-studio/agent.md": {
+    "mtime": 1798226734.893728,
+    "seen": 1798226877.3388004,
+    "ast_hash": "19bd1058371f30bb576cdb4e96fe2c07",
+    "semantic_hash": ""
+  },
+  "skills/photocraft-studio/legacy/README.md": {
+    "mtime": 1798226765.886057,
+    "seen": 1798226877.3388004,
+    "ast_hash": "214e6d69b105508d12d833b3208a9491",
+    "semantic_hash": ""
+  },
+  "skills/photocraft-studio/recipes/README.md": {
+    "mtime": 1798226761.8444943,
+    "seen": 1798226877.3388004,
+    "ast_hash": "5069fc8281f2fbaae8c38c5492e9248a",
+    "semantic_hash": ""
+  },
+  "skills/photocraft-studio/references/commands-reference.md": {
+    "mtime": 1798229301.2628815,
+    "seen": 1798229528.9314537,
+    "ast_hash": "ab3e678ac218b5d68347689606417a7c",
+    "semantic_hash": ""
+  },
+  "skills/photocraft-studio/skill-card.md": {
+    "mtime": 1798226728.693218,
+    "seen": 1798226877.3388004,
+    "ast_hash": "26ab83f1ee666b63af780cdba98d3470",
+    "semantic_hash": ""
+  },
+  "studio-brain/lessons_log.md": {
+    "mtime": 1798231619.4442005,
+    "seen": 1798231637.5307062,
+    "ast_hash": "a14289915dda551ec1e07ff66facc098",
+    "semantic_hash": ""
+  },
+  "skills/photocraft-studio/references/reference-to-layers.md": {
+    "mtime": 1798228006.7214317,
+    "seen": 1798228101.4677322,
+    "ast_hash": "cd226361ad8f2e55f2a9db26a15d7971",
+    "semantic_hash": ""
+  },
+  "skills/photocraft-studio/references/photoshop-workflows.md": {
+    "mtime": 1798229290.7089598,
+    "seen": 1798229528.9314537,
+    "ast_hash": "56e3cef448511b7ae8b59d2de5669b33",
+    "semantic_hash": ""
+  },
+  "studio-brain/actions/README.md": {
+    "mtime": 1798229299.028058,
+    "seen": 1798229528.9314537,
+    "ast_hash": "5d81d63a20a5ab1374e20269941d072f",
+    "semantic_hash": ""
+  },
+  "custom/mobde3_custom_helper.py": {
+    "mtime": 1798232375.6969821,
+    "seen": 1798232544.8446202,
+    "ast_hash": "70fbfa7edc6a98ff1104d92bc26fa151",
+    "semantic_hash": ""
+  },
+  "custom/mobde3_providers.json": {
+    "mtime": 1798232373.5785563,
+    "seen": 1798232544.8446202,
+    "ast_hash": "a126254e31b53285182484aec2a6db5c",
+    "semantic_hash": ""
+  },
+  "assets_library/README.md": {
+    "mtime": 1798231204.6588435,
+    "seen": 1798231637.5307062,
+    "ast_hash": "95f01e0e79b83e069ee77de8a10a88cd",
+    "semantic_hash": ""
+  },
+  "docker-compose.yml": {
+    "mtime": 1798232435.9816675,
+    "seen": 1798232544.8446202,
+    "ast_hash": "4139b7f95c6d0405db12f1a0f89f1f49",
+    "semantic_hash": ""
+  },
+  "scripts/serve-web.py": {
+    "mtime": 1798232430.6120598,
+    "seen": 1798232544.8446202,
+    "ast_hash": "f1a949f1c54804e4c2591fa115bef3fd",
+    "semantic_hash": ""
+  },
+  "scripts/setup-remote-linux.sh": {
+    "mtime": 1798232438.280142,
+    "seen": 1798232544.8446202,
+    "ast_hash": "9a015d75bb417584ba4acb7a09cb3cc6",
+    "semantic_hash": ""
+  },
+  "README.md": {
+    "mtime": 1798232464.426077,
+    "seen": 1798232544.8446202,
+    "ast_hash": "dfefa93462cc53fc52bcb2efca6d592c",
+    "semantic_hash": ""
+  },
+  "requirements-studio.txt": {
+    "mtime": 1798232428.3553991,
+    "seen": 1798232544.8446202,
+    "ast_hash": "b8ea9ed834c83dc471325b20ef52ae81",
+    "semantic_hash": ""
+  }
+}

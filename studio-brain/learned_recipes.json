@@ -1,0 +1,468 @@
+{
+  "schema_version": 2,
+  "recipes": {
+    "social_arabic_card": {
+      "description": "Create a 1080x1350 (ig_4_5) dark card with centered Arabic RTL headline, shadow, stroke, and preview export.",
+      "notes": "Verified against PhotoCraft-Mobde3 0.24.6 live control port.",
+      "defaults": {
+        "width": 1080,
+        "height": 1350,
+        "bg": "#0f172a",
+        "title": "Sample Arabic Headline",
+        "font": "IBM Plex Sans Arabic",
+        "size": 74,
+        "color": "#f8fafc",
+        "stroke_color": "#38bdf8",
+        "preview_path": "PhotoCraftData/preview.png"
+      },
+      "steps": [
+        {
+          "tool": "file.new",
+          "params": {
+            "width": "{{width}}",
+            "height": "{{height}}",
+            "mode": "rgb",
+            "depth": 8,
+            "background": "{{bg}}"
+          }
+        },
+        {
+          "tool": "add_styled_text_layer",
+          "params": {
+            "text": "{{title}}",
+            "font": "{{font}}",
+            "size": "{{size}}",
+            "weight": 700,
+            "color": "{{color}}",
+            "align": "center",
+            "direction": "auto",
+            "safe_zone": "ig_4_5",
+            "layer_name": "Headline",
+            "stroke": {
+              "enabled": true,
+              "size": 2,
+              "position": "outside",
+              "color": "{{stroke_color}}",
+              "opacity": 90
+            },
+            "drop_shadow": {
+              "enabled": true,
+              "color": "#000000",
+              "opacity": 80,
+              "angle": 120,
+              "distance": 8,
+              "spread": 10,
+              "size": 16
+            }
+          }
+        },
+        {
+          "tool": "get_preview",
+          "params": {
+            "output_path": "{{preview_path}}",
+            "mode": "canvas"
+          }
+        }
+      ]
+    },
+    "yt_thumbnail_headline": {
+      "description": "Add a high-contrast headline inside the YouTube 16:9 safe zone (avoiding bottom-right timestamp corner).",
+      "notes": "Requires an open document (recommended 1280x720 or 1920x1080).",
+      "defaults": {
+        "title": "Headline",
+        "font": "IBM Plex Sans Arabic",
+        "size": 92,
+        "color": "#ffffff",
+        "stroke_color": "#0f172a"
+      },
+      "steps": [
+        {
+          "tool": "add_styled_text_layer",
+          "params": {
+            "text": "{{title}}",
+            "font": "{{font}}",
+            "size": "{{size}}",
+            "weight": 700,
+            "color": "{{color}}",
+            "align": "center",
+            "direction": "auto",
+            "safe_zone": "yt_16_9",
+            "layer_name": "YT Headline",
+            "stroke": {
+              "enabled": true,
+              "size": 4,
+              "position": "outside",
+              "color": "{{stroke_color}}",
+              "opacity": 100
+            },
+            "drop_shadow": {
+              "enabled": true,
+              "color": "#000000",
+              "opacity": 85,
+              "angle": 120,
+              "distance": 10,
+              "spread": 14,
+              "size": 20
+            }
+          }
+        }
+      ]
+    },
+    "brand_carousel_slide_3_4": {
+      "description": "Create a 1080x1440 (ig_3_4) carousel slide with brand background, Bold Arabic RTL headline, Regular Arabic subtitle inside Safe Zone, and preview export.",
+      "notes": "Uses exact ig_3_4 dimensions (1080x1440). Swap colors/fonts from studio-brain/brand_profiles.json.",
+      "defaults": {
+        "bg": "#000000",
+        "title": "Slide Headline",
+        "subtitle": "Supporting line inside the safe zone",
+        "font": "IBM Plex Sans Arabic",
+        "title_size": 78,
+        "subtitle_size": 40,
+        "title_color": "#FFFFFF",
+        "subtitle_color": "#C7E4C6",
+        "accent_color": "#1B9751",
+        "preview_path": "PhotoCraftData/carousel_preview.png"
+      },
+      "steps": [
+        {
+          "tool": "file.new",
+          "params": {"width": 1080, "height": 1440, "mode": "rgb", "depth": 8, "background": "{{bg}}"}
+        },
+        {
+          "tool": "add_styled_text_layer",
+          "params": {
+            "text": "{{title}}",
+            "font": "{{font}}",
+            "size": "{{title_size}}",
+            "weight": 700,
+            "color": "{{title_color}}",
+            "align": "center",
+            "direction": "auto",
+            "box": [86, 420, 908, 320],
+            "layer_name": "Slide Headline",
+            "drop_shadow": {"enabled": true, "color": "#000000", "opacity": 80, "angle": 120, "distance": 8, "spread": 10, "size": 16}
+          }
+        },
+        {
+          "tool": "add_styled_text_layer",
+          "params": {
+            "text": "{{subtitle}}",
+            "font": "{{font}}",
+            "size": "{{subtitle_size}}",
+            "weight": 400,
+            "color": "{{subtitle_color}}",
+            "align": "center",
+            "direction": "auto",
+            "box": [86, 780, 908, 280],
+            "layer_name": "Slide Subtitle"
+          }
+        },
+        {
+          "tool": "get_preview",
+          "params": {"output_path": "{{preview_path}}", "mode": "canvas"}
+        }
+      ]
+    },
+    "product_ad_2layer": {
+      "description": "Open a product/scene image, add Arabic RTL headline and CTA inside safe zone, save editable project (.psd/.pcraft), and export preview PNG.",
+      "notes": "Paths are resolved relative to PHOTOCRAFT_ROOT and must remain inside it.",
+      "defaults": {
+        "image_path": "PhotoCraftData/product.png",
+        "output_doc_path": "PhotoCraftData/product_ad.psd",
+        "preview_path": "PhotoCraftData/product_ad_preview.png",
+        "headline": "Product Headline",
+        "cta": "Order Now",
+        "font": "IBM Plex Sans Arabic",
+        "headline_color": "#FFFFFF",
+        "cta_color": "#F6FF72",
+        "headline_size": 72,
+        "cta_size": 44,
+        "safe_zone": "ig_3_4"
+      },
+      "steps": [
+        {
+          "tool": "open_file",
+          "params": {"path": "{{image_path}}"}
+        },
+        {
+          "tool": "add_styled_text_layer",
+          "params": {
+            "text": "{{headline}}",
+            "font": "{{font}}",
+            "size": "{{headline_size}}",
+            "weight": 700,
+            "color": "{{headline_color}}",
+            "align": "center",
+            "direction": "auto",
+            "safe_zone": "{{safe_zone}}",
+            "layer_name": "Ad Headline",
+            "drop_shadow": {"enabled": true, "color": "#000000", "opacity": 85, "angle": 120, "distance": 8, "spread": 10, "size": 16}
+          }
+        },
+        {
+          "tool": "add_styled_text_layer",
+          "params": {
+            "text": "{{cta}}",
+            "font": "{{font}}",
+            "size": "{{cta_size}}",
+            "weight": 700,
+            "color": "{{cta_color}}",
+            "align": "center",
+            "direction": "auto",
+            "box": [120, 1080, 840, 160],
+            "layer_name": "Ad CTA",
+            "drop_shadow": {"enabled": true, "color": "#000000", "opacity": 85, "angle": 120, "distance": 6, "spread": 8, "size": 12}
+          }
+        },
+        {
+          "tool": "save_document",
+          "params": {"path": "{{output_doc_path}}"}
+        },
+        {
+          "tool": "get_preview",
+          "params": {"output_path": "{{preview_path}}", "mode": "canvas"}
+        }
+      ]
+    },
+    "subject_cutout_offline": {
+      "description": "Export canvas/layer region via mobde3.export and trigger offline IS-Net background removal via mobde3.task.start. Requires polling mobde3.task.poll until state='done' before calling mobde3.addLayer.",
+      "notes": "Async step: after step 1 returns {task: id}, poll photocraft_call('mobde3.task.poll', {'task': id}) until state == 'done', then call photocraft_call('mobde3.addLayer', {'path': result.path, 'name': 'Subject Cutout'}). See references/reference-to-layers.md.",
+      "defaults": {
+        "m3rg_path": "PhotoCraftData/cutout_input.m3rg",
+        "work_dir": "PhotoCraftData",
+        "out_dir": "PhotoCraftData",
+        "gpu": true
+      },
+      "steps": [
+        {
+          "tool": "mobde3.export",
+          "params": {"path": "{{m3rg_path}}", "source": "composite", "composite": true, "region": "canvas"}
+        },
+        {
+          "tool": "mobde3.task.start",
+          "params": {"op": "background.remove", "input": "{{m3rg_path}}", "work": "{{work_dir}}", "out": "{{out_dir}}", "save": false, "gpu": "{{gpu}}"}
+        }
+      ]
+    },
+    "text_behind_subject_template": {
+      "description": "Scaffold the 3-layer stack for text-behind-subject designs: Background (bottom) -> Headline RTL (middle) -> Subject Cutout placeholder (top).",
+      "notes": "After running, replace or populate 'Subject Cutout' using subject_cutout_offline (mobde3.addLayer), or move an existing cutout layer above 'Headline Behind Subject' via layer.arrange.bringToFront or layer.moveTo.",
+      "defaults": {
+        "width": 1080,
+        "height": 1440,
+        "bg": "#141210",
+        "title": "Headline Behind Subject",
+        "font": "IBM Plex Sans Arabic",
+        "size": 120,
+        "color": "#F0E6D2",
+        "preview_path": "PhotoCraftData/text_behind_preview.png"
+      },
+      "steps": [
+        {
+          "tool": "file.new",
+          "params": {"width": "{{width}}", "height": "{{height}}", "mode": "rgb", "depth": 8, "background": "{{bg}}"}
+        },
+        {
+          "tool": "add_styled_text_layer",
+          "params": {
+            "text": "{{title}}",
+            "font": "{{font}}",
+            "size": "{{size}}",
+            "weight": 700,
+            "color": "{{color}}",
+            "align": "center",
+            "direction": "auto",
+            "safe_zone": "ig_3_4",
+            "layer_name": "Headline Behind Subject",
+            "drop_shadow": {"enabled": true, "color": "#000000", "opacity": 75, "angle": 120, "distance": 10, "spread": 10, "size": 18}
+          }
+        },
+        {
+          "tool": "layer.new.layer",
+          "params": {"name": "Subject Cutout", "position": "above"}
+        },
+        {
+          "tool": "layer.arrange.bringToFront",
+          "params": {}
+        },
+        {
+          "tool": "get_preview",
+          "params": {"output_path": "{{preview_path}}", "mode": "canvas"}
+        }
+      ]
+    },
+    "cinematic_color_grade": {
+      "description": "Apply a non-destructive cinematic color grade using a built-in Color Lookup LUT adjustment layer plus a Vibrance adjustment layer and preview export.",
+      "notes": "Requires an open document. Uses exact 0.24.6 adjustment layer commands; zero destructive pixel edits. Override lut with any built-in value: warm, cool, tealOrange, bleachBypass, fadedFilm, dayForNight, monoContrast, crossProcess. Adjust lut_opacity (0..1) to dial intensity.",
+      "defaults": {
+        "lut": "tealOrange",
+        "lut_opacity": 0.65,
+        "vibrance": 18,
+        "saturation": -6,
+        "temperature": 4,
+        "tint": 0,
+        "preview_path": "PhotoCraftData/cinematic_grade_preview.png"
+      },
+      "steps": [
+        {
+          "tool": "layer.newAdjustmentLayer.colorLookup",
+          "params": {
+            "lut": "{{lut}}",
+            "opacity": "{{lut_opacity}}",
+            "name": "Color Grade (LUT)",
+            "mode": "normal"
+          }
+        },
+        {
+          "tool": "layer.newAdjustmentLayer.vibrance",
+          "params": {
+            "vibrance": "{{vibrance}}",
+            "saturation": "{{saturation}}",
+            "temperature": "{{temperature}}",
+            "tint": "{{tint}}",
+            "opacity": 1,
+            "name": "Color Grade (Vibrance)"
+          }
+        },
+        {
+          "tool": "get_preview",
+          "params": {
+            "output_path": "{{preview_path}}",
+            "mode": "canvas"
+          }
+        }
+      ]
+    },
+    "portrait_retouch_base": {
+      "description": "Create a non-destructive 50% neutral gray Dodge & Burn retouch layer set to softLight blend mode above the active layer, with preview export.",
+      "notes": "Requires an open document. Leaves original pixels untouched. Uses layer.new.layer -> edit.fill (contents='gray', opacity=0..100) -> layer.setProps (blend='softLight', opacity=0..1). Paint with soft black/white brush at low flow to burn/dodge. Alternative: layer.new.layer also supports mode + fillNeutral=true.",
+      "defaults": {
+        "layer_name": "Dodge & Burn (50% Gray)",
+        "blend_mode": "softLight",
+        "opacity": 1.0,
+        "preview_path": "PhotoCraftData/portrait_retouch_base_preview.png"
+      },
+      "steps": [
+        {
+          "tool": "layer.new.layer",
+          "params": {
+            "name": "{{layer_name}}",
+            "mode": "Normal",
+            "opacity": 1,
+            "position": "above"
+          }
+        },
+        {
+          "tool": "edit.fill",
+          "params": {
+            "contents": "gray",
+            "mode": "normal",
+            "opacity": 100
+          }
+        },
+        {
+          "tool": "layer.setProps",
+          "params": {
+            "blend": "{{blend_mode}}",
+            "opacity": "{{opacity}}"
+          }
+        },
+        {
+          "tool": "get_preview",
+          "params": {
+            "output_path": "{{preview_path}}",
+            "mode": "canvas"
+          }
+        }
+      ]
+    },
+    "watermark_stamp": {
+      "description": "Add a subtle text watermark inside a safe corner via add_styled_text_layer, lower layer opacity via layer.setProps, and export a preview PNG.",
+      "notes": "Requires an open document. add_styled_text_layer has no top-level layer opacity param, so layer.setProps (opacity 0..1) sets final watermark transparency on the newly created active layer. Override box [x, y, w, h] when targeting canvases other than 1080x1350.",
+      "defaults": {
+        "text": "© Brand Studio",
+        "font": "IBM Plex Sans Arabic",
+        "size": 28,
+        "color": "#FFFFFF",
+        "align": "right",
+        "box": [660, 1210, 340, 70],
+        "opacity": 0.35,
+        "preview_path": "PhotoCraftData/watermark_preview.png"
+      },
+      "steps": [
+        {
+          "tool": "add_styled_text_layer",
+          "params": {
+            "text": "{{text}}",
+            "font": "{{font}}",
+            "size": "{{size}}",
+            "weight": 400,
+            "color": "{{color}}",
+            "align": "{{align}}",
+            "direction": "auto",
+            "box": "{{box}}",
+            "layer_name": "Watermark",
+            "drop_shadow": {
+              "enabled": true,
+              "color": "#000000",
+              "opacity": 45,
+              "angle": 120,
+              "distance": 2,
+              "spread": 4,
+              "size": 6
+            }
+          }
+        },
+        {
+          "tool": "layer.setProps",
+          "params": {
+            "opacity": "{{opacity}}"
+          }
+        },
+        {
+          "tool": "get_preview",
+          "params": {
+            "output_path": "{{preview_path}}",
+            "mode": "canvas"
+          }
+        }
+      ]
+    },
+    "social_resize_export": {
+      "description": "Resize the active document to target social pixel dimensions using image.imageSize, save an editable .psd/.pcraft copy, and export a PNG preview.",
+      "notes": "Requires an open document. Paths are resolved relative to PHOTOCRAFT_ROOT and must remain inside it. If switching aspect ratios (e.g. 16:9 to 4:5), call image.canvasSize first (with anchor and extensionColor from studio-brain/brand_profiles.json) to avoid stretching.",
+      "defaults": {
+        "width": 1080,
+        "height": 1350,
+        "resample": "bicubicSharper",
+        "output_doc_path": "PhotoCraftData/social_export.psd",
+        "preview_path": "PhotoCraftData/social_export_preview.png"
+      },
+      "steps": [
+        {
+          "tool": "image.imageSize",
+          "params": {
+            "width": "{{width}}",
+            "height": "{{height}}",
+            "units": "px",
+            "scaleStyles": true,
+            "resample": "{{resample}}"
+          }
+        },
+        {
+          "tool": "save_document",
+          "params": {
+            "path": "{{output_doc_path}}"
+          }
+        },
+        {
+          "tool": "get_preview",
+          "params": {
+            "output_path": "{{preview_path}}",
+            "mode": "canvas"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "note": "No secrets stored here. Provide API keys and webhook tokens via OS environment variables or PhotoCraftData/.env.local (ACL-restricted with icacls).",
+  "secret_policy": {
+    "env_first": true,
+    "allow_inline_secrets": false
+  },
+  "env_file": "PhotoCraftData/.env.local",
+  "routing": {
+    "hf.generate": {
+      "default_provider": "higgsfield",
+      "allowed_providers": ["higgsfield", "n8n", "gemini", "comfyui"]
+    },
+    "hf.edit": {
+      "default_provider": "higgsfield",
+      "allowed_providers": ["higgsfield", "n8n", "gemini", "comfyui"]
+    },
+    "images.search": {
+      "default_providers": ["local_assets", "openverse", "pexels", "unsplash"],
+      "icon_providers": ["local_assets", "iconify"]
+    },
+    "matte": {
+      "default_model": "isnet-general-use/isnet-general-use.onnx",
+      "fallback_model": "isnet-general-use/isnet-general-use.onnx"
+    }
+  },
+  "providers": {
+    "higgsfield": {
+      "kind": "mcp_oauth",
+      "mcp_url": "https://mcp.higgsfield.ai/mcp",
+      "login_file": "mobde3-higgsfield.json",
+      "note": "Original OAuth 2.1 PKCE login inside MOBDE3_SETTINGS."
+    },
+    "n8n": {
+      "kind": "webhook",
+      "webhook_url": "",
+      "webhook_url_env": "MOBDE3_N8N_WEBHOOK_URL",
+      "auth_header_env": "MOBDE3_N8N_AUTH_HEADER",
+      "timeout_seconds": 180
+    },
+    "gemini": {
+      "kind": "rest",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta",
+      "api_key_envs": ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+      "default_model": "gemini-2.0-flash-exp-image-generation",
+      "model_env": "MOBDE3_GEMINI_IMAGE_MODEL",
+      "timeout_seconds": 120
+    },
+    "comfyui": {
+      "kind": "local_http",
+      "base_url": "http://127.0.0.1:8188",
+      "base_url_env": "MOBDE3_COMFYUI_URL",
+      "workflow_file": "",
+      "workflow_env": "MOBDE3_COMFYUI_WORKFLOW",
+      "default_checkpoint": "v1-5-pruned-emaonly.safetensors",
+      "timeout_seconds": 300
+    },
+    "pexels": {
+      "kind": "stock_photo",
+      "api_key_env": "PEXELS_API_KEY",
+      "endpoint": "https://api.pexels.com/v1/search"
+    },
+    "unsplash": {
+      "kind": "stock_photo",
+      "api_key_env": "UNSPLASH_ACCESS_KEY",
+      "endpoint": "https://api.unsplash.com/search/photos"
+    },
+    "local_assets": {
+      "kind": "local_directory",
+      "path": "assets_library",
+      "path_env": "MOBDE3_ASSETS_LIBRARY",
+      "extensions": [".png", ".jpg", ".jpeg", ".webp", ".svg"]
+    }
+  }
+}

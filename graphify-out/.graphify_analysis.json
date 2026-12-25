@@ -1,0 +1,240 @@
+{
+  "communities": {
+    "0": [
+      "exception",
+      "hashlib",
+      "mobde3_mobde3_photo_helper_cache_thumb",
+      "mobde3_mobde3_photo_helper_failure",
+      "mobde3_mobde3_photo_helper_failure_init",
+      "mobde3_mobde3_photo_helper_fetch",
+      "mobde3_mobde3_photo_helper_iconify",
+      "mobde3_mobde3_photo_helper_images_search",
+      "mobde3_mobde3_photo_helper_images_search_thumb",
+      "mobde3_mobde3_photo_helper_matte",
+      "mobde3_mobde3_photo_helper_model_path",
+      "mobde3_mobde3_photo_helper_openverse",
+      "mobde3_mobde3_photo_helper_ort_session",
+      "mobde3_mobde3_photo_helper_rationale_159",
+      "path"
+    ],
+    "1": [
+      "mobde3_mobde3_photo_helper_flatten",
+      "mobde3_mobde3_photo_helper_hf_edit",
+      "mobde3_mobde3_photo_helper_hf_generate",
+      "mobde3_mobde3_photo_helper_mcp",
+      "mobde3_mobde3_photo_helper_mcp_init",
+      "mobde3_mobde3_photo_helper_mcp_post",
+      "mobde3_mobde3_photo_helper_mcp_rpc",
+      "mobde3_mobde3_photo_helper_mcp_tool",
+      "mobde3_mobde3_photo_helper_nearest_ratio",
+      "mobde3_mobde3_photo_helper_nearest_ratio_value",
+      "mobde3_mobde3_photo_helper_rationale_634",
+      "mobde3_mobde3_photo_helper_rationale_795",
+      "mobde3_mobde3_photo_helper_shrink",
+      "mobde3_mobde3_photo_helper_submit",
+      "mobde3_mobde3_photo_helper_wait_result"
+    ],
+    "2": [
+      "concurrent_futures",
+      "mobde3_mobde3_photo_helper",
+      "mobde3_mobde3_photo_helper_find",
+      "mobde3_mobde3_photo_helper_from_text",
+      "mobde3_mobde3_photo_helper_job_of",
+      "mobde3_mobde3_photo_helper_rationale_1",
+      "mobde3_mobde3_photo_helper_rationale_733",
+      "mobde3_mobde3_photo_helper_tool_failure",
+      "mobde3_mobde3_photo_helper_translate",
+      "mobde3_mobde3_photo_helper_walk",
+      "pathlib",
+      "re",
+      "sys",
+      "urllib_parse"
+    ],
+    "3": [
+      "mobde3_mobde3_photo_helper_auth_meta",
+      "mobde3_mobde3_photo_helper_hf_balance",
+      "mobde3_mobde3_photo_helper_hf_check",
+      "mobde3_mobde3_photo_helper_hf_login",
+      "mobde3_mobde3_photo_helper_net",
+      "mobde3_mobde3_photo_helper_rationale_562",
+      "mobde3_mobde3_photo_helper_refresh",
+      "mobde3_mobde3_photo_helper_session",
+      "mobde3_mobde3_photo_helper_store_tokens",
+      "mobde3_mobde3_photo_helper_token_request",
+      "time"
+    ],
+    "4": [
+      "json",
+      "mobde3_mobde3_photo_helper_emit",
+      "mobde3_mobde3_photo_helper_load_login",
+      "mobde3_mobde3_photo_helper_login_path",
+      "mobde3_mobde3_photo_helper_main",
+      "mobde3_mobde3_photo_helper_parse_json",
+      "mobde3_mobde3_photo_helper_save_login",
+      "os"
+    ],
+    "5": [
+      "mobde3_mobde3_photo_helper_background_remove",
+      "mobde3_mobde3_photo_helper_safe_name",
+      "mobde3_mobde3_photo_helper_save_result",
+      "mobde3_mobde3_photo_helper_subject_mask",
+      "mobde3_mobde3_photo_helper_unique_path",
+      "uuid"
+    ],
+    "6": [
+      "io",
+      "mobde3_mobde3_photo_helper_attribution_text",
+      "mobde3_mobde3_photo_helper_images_download",
+      "mobde3_mobde3_photo_helper_progress",
+      "mobde3_mobde3_photo_helper_upload"
+    ],
+    "7": [
+      "mobde3_mobde3_photo_helper_login_page",
+      "mobde3_mobde3_photo_helper_rationale_520",
+      "mobde3_mobde3_photo_helper_rationale_533",
+      "mobde3_mobde3_photo_helper_school_logo"
+    ],
+    "8": [
+      "mobde3_mobde3_photo_helper_rationale_93",
+      "mobde3_mobde3_photo_helper_read_raw",
+      "struct"
+    ]
+  },
+  "cohesion": {
+    "0": 0.19047619047619047,
+    "1": 0.23809523809523808,
+    "2": 0.2087912087912088,
+    "3": 0.2909090909090909,
+    "4": 0.32142857142857145,
+    "5": 0.5333333333333333,
+    "6": 0.5,
+    "7": 0.5,
+    "8": 0.6666666666666666
+  },
+  "gods": [
+    {
+      "id": "mobde3_mobde3_photo_helper_failure",
+      "label": "Failure",
+      "degree": 26
+    },
+    {
+      "id": "mobde3_mobde3_photo_helper_hf_login",
+      "label": "hf_login()",
+      "degree": 14
+    },
+    {
+      "id": "mobde3_mobde3_photo_helper_mcp",
+      "label": "Mcp",
+      "degree": 12
+    },
+    {
+      "id": "mobde3_mobde3_photo_helper_hf_edit",
+      "label": "hf_edit()",
+      "degree": 12
+    },
+    {
+      "id": "mobde3_mobde3_photo_helper_wait_result",
+      "label": "wait_result()",
+      "degree": 11
+    },
+    {
+      "id": "mobde3_mobde3_photo_helper_upload",
+      "label": "upload()",
+      "degree": 11
+    },
+    {
+      "id": "mobde3_mobde3_photo_helper_images_download",
+      "label": "images_download()",
+      "degree": 10
+    },
+    {
+      "id": "mobde3_mobde3_photo_helper_progress",
+      "label": "progress()",
+      "degree": 10
+    },
+    {
+      "id": "mobde3_mobde3_photo_helper_images_search",
+      "label": "images_search()",
+      "degree": 8
+    },
+    {
+      "id": "mobde3_mobde3_photo_helper_hf_generate",
+      "label": "hf_generate()",
+      "degree": 8
+    }
+  ],
+  "surprises": [
+    {
+      "source": "auth_meta()",
+      "target": "Failure",
+      "source_files": [
+        "mobde3/mobde3_photo_helper.py",
+        "mobde3/mobde3_photo_helper.py"
+      ],
+      "confidence": "EXTRACTED",
+      "relation": "calls",
+      "note": "Bridges community 0 → community 3"
+    },
+    {
+      "source": "hf_edit()",
+      "target": "Failure",
+      "source_files": [
+        "mobde3/mobde3_photo_helper.py",
+        "mobde3/mobde3_photo_helper.py"
+      ],
+      "confidence": "EXTRACTED",
+      "relation": "calls",
+      "note": "Bridges community 0 → community 1"
+    },
+    {
+      "source": "images_download()",
+      "target": "Failure",
+      "source_files": [
+        "mobde3/mobde3_photo_helper.py",
+        "mobde3/mobde3_photo_helper.py"
+      ],
+      "confidence": "EXTRACTED",
+      "relation": "calls",
+      "note": "Bridges community 0 → community 6"
+    },
+    {
+      "source": "load_login()",
+      "target": "Failure",
+      "source_files": [
+        "mobde3/mobde3_photo_helper.py",
+        "mobde3/mobde3_photo_helper.py"
+      ],
+      "confidence": "EXTRACTED",
+      "relation": "calls",
+      "note": "Bridges community 0 → community 4"
+    },
+    {
+      "source": "read_raw()",
+      "target": "Failure",
+      "source_files": [
+        "mobde3/mobde3_photo_helper.py",
+        "mobde3/mobde3_photo_helper.py"
+      ],
+      "confidence": "EXTRACTED",
+      "relation": "calls",
+      "note": "Bridges community 0 → community 8"
+    }
+  ],
+  "questions": [
+    {
+      "type": "bridge_node",
+      "question": "Why does `Failure` connect `Community 0` to `Community 1`, `Community 2`, `Community 3`, `Community 4`, `Community 6`, `Community 8`?",
+      "why": "High betweenness centrality (0.115) - this node is a cross-community bridge."
+    },
+    {
+      "type": "bridge_node",
+      "question": "Why does `Mcp` connect `Community 1` to `Community 2`, `Community 3`, `Community 6`?",
+      "why": "High betweenness centrality (0.049) - this node is a cross-community bridge."
+    },
+    {
+      "type": "bridge_node",
+      "question": "Why does `hf_login()` connect `Community 3` to `Community 0`, `Community 2`, `Community 4`, `Community 6`, `Community 7`?",
+      "why": "High betweenness centrality (0.038) - this node is a cross-community bridge."
+    }
+  ]
+}
