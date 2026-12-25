@@ -1,17 +1,18 @@
 # Graph Report - PhotoCraft-Mobde3  (2026-12-26)
 
 ## Corpus Check
-- 29 files · ~48,836 words
+- 30 files · ~50,361 words
 - Verdict: corpus is large enough that graph structure adds value.
-- Unclassified: 19 file(s) not represented in the graph (top: .ttf 7, (none) 6, .atn 4)
+- Unclassified: 20 file(s) not represented in the graph (top: .ttf 7, (none) 6, .atn 4)
+- WARNING: 20 of 76 files seen (26%) have no supported extractor and are missing from this graph entirely. It may look complete while representing only part of the codebase.
 
 ## Summary
-- 504 nodes · 1041 edges · 14 communities (13 shown, 1 thin omitted)
+- 506 nodes · 1042 edges · 14 communities (13 shown, 1 thin omitted)
 - Extraction: 96% EXTRACTED · 4% INFERRED · 0% AMBIGUOUS · INFERRED: 37 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `687cc1ca`
+- Built from commit: `c6fb9151`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -26,7 +27,6 @@
 - App.tsx
 - studio-operator.yaml
 - with
-- ControlClient
 - build-rust-release.yml
 - compilerOptions
 - compilerOptions
@@ -77,8 +77,8 @@ Cohesion: 0.05
 Nodes (64): ActionFileSummary, BrandProfileSummary, buildFontsManifestText(), FontFileSummary, listActionFiles(), listBrandProfiles(), listLocalFonts(), listProjects() (+56 more)
 
 ### Community 4 - "server.py"
-Cohesion: 0.07
-Nodes (56): atomic_write_json(), _color_saturation(), compute_safe_zone_box(), compute_safe_zone_info(), _embed_texts(), ensure_inside_root(), _format_yaml_value(), _get_embedding_model() (+48 more)
+Cohesion: 0.06
+Nodes (58): atomic_write_json(), _color_saturation(), compute_safe_zone_box(), compute_safe_zone_info(), ControlClient, _embed_texts(), ensure_inside_root(), _format_yaml_value() (+50 more)
 
 ### Community 5 - "serve-web.py"
 Cohesion: 0.13
@@ -114,7 +114,7 @@ Nodes (13): compilerOptions, esModuleInterop, lib, module, moduleResolution, out
 
 ## Knowledge Gaps
 - **4 isolated node(s):** `PHOTOCRAFT_ROOT`, `CRAFT_FONT_STORE`, `PHOTOCRAFT_MODE`, `PHOTOCRAFT_CLI`
-  These have ≤1 connection - possible missing edges. (Counts symbols only; 171 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+  These have ≤1 connection - possible missing edges. (Counts symbols only; 173 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **1 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions

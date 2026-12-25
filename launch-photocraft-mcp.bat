@@ -74,17 +74,12 @@ if "%USE_VANILLA%"=="1" (
     set "PHOTOCRAFT_MOBDE3_HELPER=%ROOT%\custom\mobde3_custom_helper.py"
     echo Starting "%APP_EXE%" [CUSTOM helper] ^(Portable + Control Port 127.0.0.1:7878^)...
 )
-start "" "%APP_EXE%" --control 7878 --control-token-file "%TOKEN_FILE%"
 
 if "%START_PANEL%"=="1" (
     if exist "%ROOT%\studio-panel\dist\server\index.js" (
         netstat -ano | findstr /R /C:":8080 .*LISTENING" >nul 2>&1
         if errorlevel 1 (
-            echo Starting Studio Panel silently on http://localhost:8080 ^(PHOTOCRAFT_MODE=live^)...
-            set "PHOTOCRAFT_ROOT=%ROOT%"
-            set "PHOTOCRAFT_MODE=live"
-            set "STUDIO_PANEL_PORT=8080"
-            powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath 'cmd.exe' -ArgumentList '/c','node dist\server\index.js >> \"\"%PANEL_LOG%\"\" 2>&1' -WorkingDirectory '%ROOT%\studio-panel' -WindowStyle Hidden"
+            echo Starting Studio Panel silently on http://localhost:8080 ^(auto-stops on PhotoCraft exit^)...
         ) else (
             echo Studio Panel already listening on port 8080 ^(skipping duplicate launch^).
         )
@@ -92,4 +87,6 @@ if "%START_PANEL%"=="1" (
         echo [WARN] studio-panel\dist\server\index.js not built yet. Run: cd studio-panel ^&^& npm install ^&^& npm run build
     )
 )
+
+powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File','%ROOT%\scripts\studio-watcher.ps1','-AppExe','%APP_EXE%','-TokenFile','%TOKEN_FILE%','-Root','%ROOT%','-PanelLog','%PANEL_LOG%','-StartPanel','%START_PANEL%' -WindowStyle Hidden"
 exit /b 0

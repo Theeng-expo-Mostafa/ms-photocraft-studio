@@ -318,5 +318,22 @@
 - **Status (`PASS`):**
   - Updated `STUDIO_CONSTITUTION.md` (§6), `skills/photocraft-studio/SKILL.md` (`6,080 B` < `8 KB`), `PROJECT_MEMORY.md` header, `requirements-studio.txt` (`onnxruntime>=1.18.0; sys_platform != "win32"`), `launch-photocraft-mcp.bat`, `launch-studio-silent.vbs`, and `PROJECT_MAP.md`.
   - Created Desktop shortcut `C:\Users\windows10\Desktop\MS PhotoCraft Studio.lnk` (`wscript.exe` → `launch-studio-silent.vbs`, icon `PhotoCraft-Mobde3.exe,0`).
+
+---
+
+## Turn 15 — Auto-Shutdown Background Watcher (`studio-watcher.ps1`), `AGENT_HANDOFF.md` & Live Verification
+- **Jev Gate Provenance:** `jev-gate.ps1` → `JEV_GATE=ALLOW:router_verdict` (`EXIT=0`).
+- **Changes Made (`E:` only, English-only internals):**
+  - Created `scripts/studio-watcher.ps1`: starts PhotoCraft (`--control 7878`) and (if `-StartPanel 1` and port `8080` not already listening) starts `node.exe dist\server\index.js` hidden with logs in `PhotoCraftData/logs/studio-panel.log` (and `.err`), calls `Wait-Process` on the exact PhotoCraft PID, and on exit recursively stops **only** that spawned `node.exe` PID and its descendant `python.exe` (`mcp/server.py`) without touching any unrelated `node`/`python` processes.
+  - Updated `launch-photocraft-mcp.bat` to invoke `scripts/studio-watcher.ps1` via hidden `powershell.exe` while preserving all flags (`--ms`, `--mobde3`, `--vanilla`, `--no-panel`, `--panel`), env vars, ACL locking, and port-8080 duplicate check.
+  - Created `AGENT_HANDOFF.md` documenting commit `c6fb915` baseline, fork topology (`ms-photocraft-studio` active vs `theeng-expo-mostafa/photocraft` read-only Rust core reference), 17 MCP tools, 11 recipes, 16 palettes, 4 `.atn` sets, mandatory laws, and Next Exact Step.
+  - Updated `PROJECT_MAP.md` and `PROJECT_MEMORY.md`.
+- **Live E2E Test (`PASS`):**
+  - Pre-test stale `studio-panel` (`PID 12120`) confirmed and stopped cleanly (`PRE_7878=False`, `PRE_8080=False`).
+  - Started unrelated dummy `node.exe` (`PID 6620`, verified alive before close).
+  - Launched `wscript.exe launch-studio-silent.vbs` → `UP_7878=True`, `UP_8080=True`, `PANEL_NODE_PID=8904`, `PANEL_CHILD_PY_COUNT=1` (`PID 7676`), `PhotoCraft-Mobde3` (`PID 1392`).
+  - Closed PhotoCraft gracefully (`CLOSE_METHOD=GRACEFUL`) → **`PORT 7878 LISTEN=False`**, **`PORT 8080 LISTEN=False`**, **`PANEL_NODE_ALIVE=False`**, **`PANEL_CHILD_PY_ALIVE=False`**, **`DUMMY_NODE_ALIVE=True`** (unrelated Node untouched!).
+  - Panel log confirmed: `[studio-watcher] PhotoCraft PID 1392 exited; stopped studio-panel PID 8904 and its child processes.`
+  - `C:` isolation checks (`APPDATA`/`LOCALAPPDATA` `PhotoCraft`/`Photocraft`, `.photocraft`) all `False`.
   - Live silent test via `wscript.exe "E:\Programs\PhotoCraft-Mobde3\launch-studio-silent.vbs"`: `PhotoCraft-Mobde3` window opened (`MainWindowTitle=PhotoCraft`, `PID=9004`), `PORT 7878 LISTEN=True` (`PID=9004`), `PORT 8080 LISTEN=True` (`PID=8168`), `PhotoCraftData\logs\studio-panel.log` populated, `/api/health` returned `ok=True`, `toolCount=17`, `mode=live`, `rssMb=77.4`, and all 5 `C:` paths stayed `False`.
   - Hidden wrapper check, security audit, Graphify refresh, `git commit`, and `git push origin main` verified clean.

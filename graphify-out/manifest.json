@@ -36,15 +36,15 @@
     "semantic_hash": ""
   },
   "PROJECT_MAP.md": {
-    "mtime": 1798237737.2169006,
-    "seen": 1798237887.3754432,
-    "ast_hash": "117d55aaf8c0f28c825b15bc0b8e314c",
+    "mtime": 1798239462.083647,
+    "seen": 1798239491.5559473,
+    "ast_hash": "c2725a6ce630490abce91bd38054ecd4",
     "semantic_hash": ""
   },
   "PROJECT_MEMORY.md": {
-    "mtime": 1798237800.5161266,
-    "seen": 1798237887.3754432,
-    "ast_hash": "a0e2fddfe676bef6afbf1072c4587a79",
+    "mtime": 1798239465.160563,
+    "seen": 1798239491.5559473,
+    "ast_hash": "c4d44a58a35efc27c652073a00226bac",
     "semantic_hash": ""
   },
   "README.txt": {
@@ -321,6 +321,18 @@
     "mtime": 1798236592.1857195,
     "seen": 1798237099.183174,
     "ast_hash": "aceb8d4fcad809ed7ff835228f079c51",
+    "semantic_hash": ""
+  },
+  "scripts/studio-watcher.ps1": {
+    "mtime": 1798239339.6965475,
+    "seen": 1798239491.5559473,
+    "ast_hash": "229663454e59337852267ca13d49c3f1",
+    "semantic_hash": ""
+  },
+  "AGENT_HANDOFF.md": {
+    "mtime": 1798239344.8712344,
+    "seen": 1798239491.5559473,
+    "ast_hash": "93d892acffb545998e135d873c3ea89d",
     "semantic_hash": ""
   },
   "studio-panel/package-lock.json": {

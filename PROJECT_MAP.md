@@ -21,7 +21,9 @@
 |---|---|
 | `PhotoCraft-Mobde3.exe` | Main GUI binary (`0.24.6`, compiled Mobde3 panel + `photocraft-control-v1` server) |
 | `portable.txt` | Empty marker activating Portable Mode → redirects settings/logs to `PhotoCraftData/` |
-| `launch-photocraft-mcp.bat` | Auto-detects `MS-PhotoCraft.exe` else `PhotoCraft-Mobde3.exe` (`--ms`, `--mobde3`, `--vanilla`, `--no-panel`), generates `PhotoCraftData/control.token` once (owner ACL), sets `CRAFT_FONT_STORE` + `E:` roots, launches `--control 7878`, and starts `studio-panel` silently on port `8080` (duplicate check + log to `PhotoCraftData/logs/studio-panel.log`) |
+| `launch-photocraft-mcp.bat` | Auto-detects `MS-PhotoCraft.exe` else `PhotoCraft-Mobde3.exe` (`--ms`, `--mobde3`, `--vanilla`, `--no-panel`, `--panel`), generates `control.token` once (owner ACL), sets `CRAFT_FONT_STORE` + `E:` roots, and delegates launch to hidden `scripts/studio-watcher.ps1` |
+| `scripts/studio-watcher.ps1` | Hidden PID watcher launching PhotoCraft + `studio-panel` on `:8080` (with duplicate-port guard), calling `Wait-Process`, and terminating **only** its spawned `node.exe` PID and descendant `python.exe` (`mcp/server.py`) upon exit |
+| `AGENT_HANDOFF.md` | Concise handoff summary (latest commit, 17 MCP tools, 11 recipes, fork topology, mandatory laws, Next Exact Step) |
 | `launch-studio-silent.vbs` | Windowless `wscript.exe` wrapper invoking `launch-photocraft-mcp.bat` with zero black CMD window (targeted by Desktop shortcut `MS PhotoCraft Studio.lnk`) |
 | `PhotoCraftData/` | Portable state (`config.toml`, `window.json`, `control.token` [ACL restricted, secret], optional `.env.local` [ACL restricted, secret], `logs/`, `Presets/`) |
 | `custom/` | `mobde3_custom_helper.py` (multi-provider router: `higgsfield`/`n8n`/`gemini`/`comfyui`, `pexels`/`unsplash`/`local_assets`, ONNX auto-fallback) + `mobde3_providers.json` (zero secrets) |
