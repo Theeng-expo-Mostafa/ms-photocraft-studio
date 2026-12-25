@@ -12,9 +12,10 @@ services:
       PHOTOCRAFT_ROOT: /app
       CRAFT_FONT_STORE: /app/fonts
       PHOTOCRAFT_MODE: headless
-      PHOTOCRAFT_CLI: /app/.local-bin/photocraft
+      PHOTOCRAFT_CLI: /app/.local-bin/bin/photocraft-cli
       PHOTOCRAFT_WEB_DIR: /app/.local-web
       PHOTOCRAFT_WEB_PORT: "8080"
+      STUDIO_PANEL_PORT: "8080"
     volumes:
       - ./PhotoCraftData:/app/PhotoCraftData
       - ./projects:/app/projects

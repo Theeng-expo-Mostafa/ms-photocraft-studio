@@ -1,51 +1,55 @@
 ---
 name: photocraft-studio
-description: Drive the portable PhotoCraft-Mobde3 0.24.6 desktop editor on E:\Programs\PhotoCraft-Mobde3 through the photocraft-mcp server (live control port 127.0.0.1:7878). Supports Arabic RTL typography, CRAFT_FONT_STORE font management, layer styles, safe zones, composite PNG previews, Mobde3 commands, and reusable recipes.
+description: Drive PhotoCraft 0.24.6 (Windows live TCP 127.0.0.1:7878 or Linux headless CLI) through photocraft-mcp (17 tools). Supports studio_preflight, Arabic RTL typography, CRAFT_FONT_STORE, layer styles, safe zones, OCR reference forensics, ONNX semantic memory, .atn actions, and 11 layered recipes.
 ---
 
-# PhotoCraft Studio Skill (Scoped — `E:\Programs\PhotoCraft-Mobde3`)
+# PhotoCraft Studio Skill (Scoped — `ms-photocraft-studio`)
 
-## Language Rule (Mandatory)
-- **User interaction:** Always reply to the owner (Mostafa) in clear Arabic / Egyptian Arabic.
-- **Internal execution:** Keep all code, MCP tool names, MCP arguments, JSON files, `studio-brain/`, `recipes/`, `references/`, logs, and skill documents in **English only** for speed and accuracy across all models.
-- **Canvas text:** Arabic text inside PhotoCraft is fully supported with RTL shaping (`"direction": "rtl"`, `"language": "ar"`).
+> **Constitution:** Always follow [`../../STUDIO_CONSTITUTION.md`](../../STUDIO_CONSTITUTION.md) (Dual-Repo rule, isolation, `< 1.2 GB` Peak RSS, Anti-Copy 60/30/10).
 
-## Core Guardrails
-- **Strict `E:` isolation:** Never install packages, fonts, caches, or project data on `C:`. Everything lives under `E:\Programs\PhotoCraft-Mobde3\`.
-- **Portable Mode:** Keep `portable.txt` beside `PhotoCraft-Mobde3.exe` so settings and logs stay in `PhotoCraftData\`.
-- **Token hygiene:** Never print, log, commit, or embed `PhotoCraftData\control.token` or `mobde3-higgsfield.json`.
-- **Single live connection:** Ensure PhotoCraft is launched via `launch-photocraft-mcp.bat` (listens on `127.0.0.1:7878` with `CRAFT_FONT_STORE`, `PHOTOCRAFT_AUTOMATION_READ_ROOT`, and `PHOTOCRAFT_AUTOMATION_WRITE_ROOT`).
-- **Rollback safety:** Prefer `photocraft_call("edit.undo")` to revert bad edits; never overwrite `mobde3\mobde3_photo_helper.py` in place (use `PHOTOCRAFT_MOBDE3_HELPER`).
+## Language & Size Rule
+- **Owner replies:** Clear Arabic / Egyptian Arabic.
+- **Internal files/code/MCP/logs:** **English only** (`SKILL.md` strictly `< 8 KB`).
+- **Canvas text:** Arabic RTL supported (`direction: "rtl"`, `language: "ar"`).
 
-## Available MCP Tools (`photocraft-mcp`)
-1. `get_state()` — Session, document dimensions, ordered layer stack, and `CRAFT_FONT_STORE` font summary.
-2. `get_preview(output_path, mode="canvas", include_base64=false)` — Fast PNG composite export (`mobde3.export` M3RG -> Pillow PNG) or full UI capture (`mode="ui"`). Default output: `PhotoCraftData\preview.png`.
-3. `open_file(path)` — Open image (PNG/JPG/WebP/TIFF/BMP) or editable project (`.psd`/`.psb`/`.pcraft`) inside `E:\Programs\PhotoCraft-Mobde3` via `app.open`.
-4. `save_document(path)` — Save active document as editable `.psd`/`.psb`/`.pcraft` via `app.save`. Use `get_preview` for PNG.
-5. `search_fonts(query, source="all")` — Local fonts (`fonts/`, `fonts/custom/`, `type.fonts`) + Arabic-priority Google Fonts catalog.
-6. `install_font(font_name, weights=["Regular","Bold"], target="custom")` — Downloads validated TTF/OTF files (supports named and numeric weights `"100"`..`"900"`) into `fonts/custom/`. Restart PhotoCraft if a new font is not yet loaded.
-7. `add_styled_text_layer(text, font, size, color, weight, align, direction, language, safe_zone, x, y, box, layer_name, leading, tracking, stroke, drop_shadow)` — Sequential `type.create` -> `type.setStyle` (auto RTL for Arabic) -> optional `stroke` & `dropShadow`. Safe zones: `ig_3_4` (`1080x1440`), `ig_4_5` (`1080x1350`), `reel_9_16` (`1080x1920`), `yt_16_9` (avoids bottom-right timestamp corner).
-8. `photocraft_list_commands(filter, limit=80, refresh=false)` — Search all 1,065 live engine commands.
-9. `photocraft_call(method, params={})` — Call any engine command or verified `photocraft-control-v1` protocol method.
-10. `run_action(atn_file="", action_name="", set_name="", replace=false, list_only=false)` — Load a `.atn` file from `studio-brain/actions/` via base64 `actions.load`, list actions, and optionally play via `actions.play` (resolves index on `0.24.6`).
-11. `run_recipe(recipe_name, params={})` — Run a multi-step recipe from `studio-brain/learned_recipes.json`.
-12. `save_learned_recipe(name, steps, notes="", description="", defaults={})` — Atomically save a verified workflow into `studio-brain/learned_recipes.json`.
-13. `init_design_project(slug, title, platform="ig_3_4", brand_profile="dark_emerald_neon", design_md_content="")` — Create `projects/<slug>/` with `assets/`, `exports/`, `working/`, `DESIGN.md`, `PROJECT_MAP.md`, `PROJECT_MEMORY.md`, `.graphifyignore`, and `project_state.yaml`.
-14. `sync_project_memory(slug, summary, design_md_update="", layers_snapshot=[], run_graphify=true)` — Sync `DESIGN.md`, `PROJECT_MAP.md`, `PROJECT_MEMORY.md`, `project_state.yaml`, and refresh `projects/<slug>/graphify-out/` locally (zero LLM cost).
+## Guardrails
+- **Windows (`E:\Programs\PhotoCraft-Mobde3\`):** Zero writes to `C:`; keep `portable.txt`; never overwrite `mobde3/mobde3_photo_helper.py` (use `PHOTOCRAFT_MOBDE3_HELPER`, rollback via `--vanilla`).
+- **Linux/Docker (2 GB RAM safe):** Keep Peak RSS `< 1.2 GB`; singleton ONNX only; never import `torch`/`tensorflow`/`jax`; never run `cargo build --release -p photocraft` locally (use `.github/workflows/build-rust-release.yml`).
+- **Secrets:** Never print or commit `control.token`, `.env.local`, or `*higgsfield*.json`.
+
+## 17 MCP Tools (`photocraft-mcp v1.2.0`)
+1. `studio_preflight(task, project_slug="", include_commands_filter="")` — **Mandatory Step #1.** Returns OS/mode/connectivity/RSS limits, top-5 semantic memory hits + `lessons_log.md` summary, `DESIGN.md`/`PROJECT_MEMORY.md`, and live tool/recipe/`.atn`/brand lists.
+2. `get_state()` — Session, canvas size, layer tree, `CRAFT_FONT_STORE` summary.
+3. `get_preview(output_path, mode="canvas", include_base64=false)` — Composite PNG (`mobde3.export` M3RG -> Pillow) or `mode="ui"`.
+4. `open_file(path)` / 5. `save_document(path)` — Open images or `.psd`/`.psb`/`.pcraft` and save editable layered docs.
+6. `search_fonts(query, source="all")` — Local `CRAFT_FONT_STORE` + Arabic-priority Google Fonts.
+7. `install_font(font_name, weights=["Regular","Bold"], target="custom")` — Validated TTF/OTF download into `fonts/custom/`.
+8. `add_styled_text_layer(...)` — `type.create` -> `type.setStyle` (auto RTL) -> `stroke` & `dropShadow` + safe zones (`ig_3_4`, `ig_4_5`, `reel_9_16`, `yt_16_9`).
+9. `photocraft_list_commands(filter, limit=80, refresh=false)` — Search 1,065 engine commands.
+10. `photocraft_call(method, params={})` — Execute any engine command or verified control protocol method.
+11. `run_action(atn_file="", action_name="", set_name="", replace=false, list_only=false)` — Load/play `.atn` via base64 `actions.load`.
+12. `run_recipe(recipe_name, params={})` — Run any of 11 recipes in `studio-brain/learned_recipes.json`.
+13. `save_learned_recipe(name, steps, notes="", description="", defaults={})` — Atomically save recipe and auto-index into `memory.sqlite`.
+14. `init_design_project(slug, title, platform="ig_3_4", brand_profile="dark_emerald_neon", design_md_content="")` — Scaffold `projects/<slug>/`.
+15. `sync_project_memory(slug, summary, design_md_update="", layers_snapshot=[], run_graphify=true)` — Sync docs, `project_state.yaml`, and Graphify.
+16. `analyze_reference_image(image_path, n_colors=5, run_ocr=true, ocr_langs="ara+eng")` — KMeans (`150x150`) `60/30/10` HEX + Tesseract `ara+eng` OCR coords.
+17. `memory_search_and_learn(action, query_or_entry, top_k=5, ...)` — Multilingual singleton `fastembed` ONNX (`paraphrase-multilingual-MiniLM-L12-v2`, 384-dim) + SQLite + `numpy` cosine similarity.
 
 ## Standard Workflow
-1. Call `get_state()`. If PhotoCraft is unreachable, instruct the user to run `E:\Programs\PhotoCraft-Mobde3\launch-photocraft-mcp.bat`.
-2. Verify fonts with `search_fonts(query, "all")`. Default Arabic font: `IBM Plex Sans Arabic` (Regular 400 / Bold 700 already installed in `fonts/`).
-3. Create or edit document via `photocraft_call("file.new", ...)` or existing layers.
-4. Add styled text via `add_styled_text_layer(...)` (set `safe_zone` for social posts; insert an explicit newline before mixed English brand names to avoid mid-phrase wrapping).
-5. Export visual verification via `get_preview()` and inspect the PNG before claiming completion.
-6. Save newly validated multi-step workflows with `save_learned_recipe(...)` and record verified discoveries in `studio-brain/lessons_log.md`.
+1. **Call `studio_preflight(task, project_slug)` FIRST** (mandatory per `STUDIO_CONSTITUTION.md`).
+2. Check `get_state()`. If live mode is unreachable, run `launch-photocraft-mcp.bat` (add `--panel` for `studio-panel/`).
+3. For references, run `analyze_reference_image(...)` and apply the 3-point Anti-Copy rule (`references/reference-to-layers.md`).
+4. Build non-destructively (11 recipes incl. `separate_subject_and_clean_bg`; `edit.undo` to revert).
+5. Verify visually with `get_preview()` before claiming completion.
+6. Persist validated flows via `save_learned_recipe()` and sync project memory via `sync_project_memory()`.
 
-## Known Engine Quirks (`0.24.6`)
-- `file.export.quickExport` and `file.saveACopy` are disabled in automation mode (ambient filesystem path guard). Always use `get_preview` (`mobde3.export` + Pillow) for canvas PNG output.
-- `stroke` and `dropShadow` are separate `layer.layerStyle.*` commands, not keys inside `type.setStyle`.
-- `type.fonts.catalog` and `type.fonts.install` are absent in `0.24.6`.
-- Detailed schemas: `references/commands-reference.md`.
-- Reference-to-Layers & 60/30/10 Anti-Copy playbook: `references/reference-to-layers.md`.
-- Reusable recipes & non-destructive workflows: `references/photoshop-workflows.md`.
-- Use `photocraft_call("edit.undo")` (not `document.undo`) to revert steps.
+## Interactive Studio Panel (`studio-panel/`)
+- React/Vite Arabic RTL UI + Express 5/TS backend serving `.local-web/` same-origin at `/photocraft/` (`COOP/COEP/CORP`, `/app/snippets/` fallback, dynamic `/fonts/manifest.txt`).
+- Connects via `@modelcontextprotocol/sdk` (`studio-panel/mcp.servers.json`), auto-injects `STUDIO_CONSTITUTION.md` + `SKILL.md` + `studio_preflight`, supports one-click presets (**Local MCP**, **Gemini Free**, **OpenRouter Free**, **Groq Free**, **GitHub Models**, **Ollama**, **LM Studio**, **OpenCode SDK** `http://127.0.0.1:4096`), and exports/imports chat JSON/MD.
+
+## Engine Quirks (`0.24.6`) & References
+- `file.export.quickExport` & `file.saveACopy` disabled in automation mode; use `get_preview()`.
+- `stroke`/`dropShadow` are separate `layer.layerStyle.*` commands; `type.fonts.catalog`/`install` absent.
+- `photocraft-cli` uses `serve --no-gpu --automation-read-root ... --automation-write-root ...`.
+- `photocraft-web-0.24.6.zip`: `app/photocraft-web.js` expects `/app/snippets/` (mapped server-side).
+- Docs: `references/commands-reference.md` | `references/reference-to-layers.md` | `references/photoshop-workflows.md`.

@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import socket
+import sqlite3
 import struct
 import subprocess
 import sys
@@ -36,8 +37,20 @@ ACTIONS_DIR = BRAIN_DIR / "actions"
 PROJECTS_DIR = ROOT / "projects"
 RECIPES_FILE = BRAIN_DIR / "learned_recipes.json"
 BRAND_FILE = BRAIN_DIR / "brand_profiles.json"
+VECTOR_MEMORY_DIR = BRAIN_DIR / "vector-memory"
+VECTOR_MEMORY_DB = VECTOR_MEMORY_DIR / "memory.sqlite"
+VECTOR_MODELS_DIR = Path(os.environ.get("FASTEMBED_CACHE_PATH") or (VECTOR_MEMORY_DIR / "models")).resolve()
+EMBED_MODEL_NAME = os.environ.get(
+    "PHOTOCRAFT_EMBED_MODEL",
+    "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+)
 
 PROJECT_SLUG_RE = re.compile(r"^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,79}$")
+
+# Singleton ONNX embedding session (lazy-loaded once per process; zero torch/tf/jax).
+_EMBED_LOCK = threading.Lock()
+_EMBED_MODEL: Any = None
+_DB_LOCK = threading.Lock()
 
 PHOTOCRAFT_MODE = os.environ.get("PHOTOCRAFT_MODE", "live").strip().lower()
 CONTROL_HOST = os.environ.get("PHOTOCRAFT_CONTROL_HOST", "127.0.0.1")
@@ -74,18 +87,25 @@ def _resolve_headless_cli() -> Path | None:
         found = shutil.which(env_cli)
         if found:
             return Path(found)
-    for rel in (".local-bin/photocraft", ".local-bin/photocraft-cli", "photocraft", "photocraft-cli"):
+    for rel in (
+        ".local-bin/bin/photocraft-cli",
+        ".local-bin/bin/photocraft",
+        ".local-bin/photocraft-cli",
+        ".local-bin/photocraft",
+        "photocraft-cli",
+        "photocraft",
+    ):
         cand = ROOT / rel
         if cand.is_file():
             return cand
-    for bin_name in ("photocraft", "photocraft-cli"):
+    for bin_name in ("photocraft-cli", "photocraft"):
         found = shutil.which(bin_name)
         if found:
             return Path(found)
     return None
 
 SERVER_NAME = "photocraft-mcp"
-SERVER_VERSION = "1.0.0"
+SERVER_VERSION = "1.2.0"
 DEFAULT_PROTOCOL_VERSION = "2024-11-05"
 SUPPORTED_PROTOCOLS = {"2024-11-05", "2025-03-26", "2025-06-18"}
 
@@ -419,7 +439,7 @@ class ControlClient:
         if cli is None:
             raise RuntimeError(
                 "PHOTOCRAFT_MODE=headless requested, but no photocraft CLI binary was found "
-                "(set PHOTOCRAFT_CLI or install into .local-bin/photocraft)."
+                "(set PHOTOCRAFT_CLI or install into .local-bin/bin/photocraft-cli)."
             )
         self._seq += 1
         req = {"id": self._seq, "method": method, "params": params or {}}
@@ -427,8 +447,20 @@ class ControlClient:
         env.setdefault("CRAFT_FONT_STORE", str(FONTS_DIR))
         env.setdefault("PHOTOCRAFT_AUTOMATION_READ_ROOT", str(ROOT))
         env.setdefault("PHOTOCRAFT_AUTOMATION_WRITE_ROOT", str(ROOT))
+        if "cli" in cli.name.lower():
+            argv = [
+                str(cli),
+                "serve",
+                "--no-gpu",
+                "--automation-read-root",
+                str(ROOT),
+                "--automation-write-root",
+                str(ROOT),
+            ]
+        else:
+            argv = [str(cli), "--headless"]
         proc = subprocess.run(
-            [str(cli), "--headless"],
+            argv,
             input=(json.dumps(req, ensure_ascii=False) + "\n").encode("utf-8"),
             capture_output=True,
             env=env,
@@ -1112,7 +1144,30 @@ def tool_save_learned_recipe(args: dict[str, Any]) -> dict[str, Any]:
         "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
     atomic_write_json(RECIPES_FILE, db)
-    return {"saved": True, "recipe": name, "path": str(RECIPES_FILE), "total_recipes": len(recipes)}
+    memory_indexed = False
+    memory_note = ""
+    try:
+        mem_res = _memory_upsert_entry(
+            kind="recipe",
+            title=name,
+            key_slug=f"recipe:{name}",
+            content=_recipe_to_memory_text(name, recipes[name]),
+            tags=["recipe", "learned"],
+            metadata={"recipe_name": name, "updated_at": recipes[name]["updated_at"]},
+        )
+        memory_indexed = bool(mem_res.get("ok"))
+    except Exception as exc:
+        memory_note = str(exc)[:240]
+    out: dict[str, Any] = {
+        "saved": True,
+        "recipe": name,
+        "path": str(RECIPES_FILE),
+        "total_recipes": len(recipes),
+        "memory_indexed": memory_indexed,
+    }
+    if memory_note:
+        out["memory_warning"] = memory_note
+    return out
 
 
 def _validate_project_slug(slug: str) -> Path:
@@ -1512,6 +1567,806 @@ def tool_sync_project_memory(args: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# --------------------------------------------------------------------------- lightweight local AI (no torch/tf/jax)
+
+def _rgb_to_hex(rgb: Any) -> str:
+    r, g, b = (max(0, min(255, int(round(float(c))))) for c in rgb)
+    return f"#{r:02X}{g:02X}{b:02X}"
+
+
+def _hex_to_rgb(hex_color: str) -> tuple[int, int, int] | None:
+    s = str(hex_color or "").strip().lstrip("#")
+    if len(s) == 3:
+        s = "".join(ch * 2 for ch in s)
+    if len(s) != 6:
+        return None
+    try:
+        return (int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16))
+    except ValueError:
+        return None
+
+
+def _relative_luminance(rgb: tuple[int, int, int]) -> float:
+    def chan(v: int) -> float:
+        x = v / 255.0
+        return x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4
+
+    return 0.2126 * chan(rgb[0]) + 0.7152 * chan(rgb[1]) + 0.0722 * chan(rgb[2])
+
+
+def _color_saturation(rgb: tuple[int, int, int]) -> float:
+    mx = max(rgb)
+    mn = min(rgb)
+    return 0.0 if mx == 0 else (mx - mn) / float(mx)
+
+
+def _suggest_safe_zone(width: int, height: int) -> str:
+    if height <= 0 or width <= 0:
+        return "ig_4_5"
+    ratio = width / float(height)
+    if ratio >= 1.35:
+        return "yt_16_9"
+    if ratio <= 0.65:
+        return "reel_9_16"
+    if ratio <= 0.775:
+        return "ig_3_4"
+    return "ig_4_5"
+
+
+def _match_nearest_brand_profile(primary_hex: str, secondary_hex: str, accent_hex: str) -> dict[str, Any] | None:
+    profiles = _load_brand_profiles()
+    if not profiles:
+        return None
+    p_rgb = _hex_to_rgb(primary_hex) or (0, 0, 0)
+    s_rgb = _hex_to_rgb(secondary_hex) or (255, 255, 255)
+    a_rgb = _hex_to_rgb(accent_hex) or (56, 189, 248)
+
+    best_name = ""
+    best_dist = float("inf")
+    best_profile: dict[str, Any] = {}
+    for pname, prof in profiles.items():
+        pal = prof.get("palette_60_30_10") or {}
+        c60 = _hex_to_rgb(pal.get("primary_60") or prof.get("canvas_background") or "#000000") or (0, 0, 0)
+        c30 = _hex_to_rgb(pal.get("secondary_30") or prof.get("secondary_text") or "#FFFFFF") or (255, 255, 255)
+        c10 = _hex_to_rgb(pal.get("accent_10") or prof.get("accent") or "#38BDF8") or (56, 189, 248)
+        d = (
+            0.5 * sum((p_rgb[i] - c60[i]) ** 2 for i in range(3)) ** 0.5
+            + 0.3 * sum((s_rgb[i] - c30[i]) ** 2 for i in range(3)) ** 0.5
+            + 0.2 * sum((a_rgb[i] - c10[i]) ** 2 for i in range(3)) ** 0.5
+        )
+        if d < best_dist:
+            best_dist = d
+            best_name = pname
+            best_profile = prof
+    if not best_name:
+        return None
+    return {
+        "profile": best_name,
+        "label": best_profile.get("label", best_name),
+        "distance": round(best_dist, 2),
+        "arabic_font": best_profile.get("arabic_font", "IBM Plex Sans Arabic"),
+    }
+
+
+def _run_tesseract_ocr(img_path: Path, width: int, height: int, ocr_langs: str) -> dict[str, Any]:
+    tess = shutil.which("tesseract")
+    if not tess:
+        return {"ok": False, "error": "tesseract binary not found on PATH", "lines": [], "words": [], "full_text": ""}
+
+    # Verify requested languages if tesseract reports them.
+    lang_arg = ocr_langs or "ara+eng"
+    try:
+        proc = subprocess.run(
+            [tess, str(img_path), "stdout", "-l", lang_arg, "--psm", "6", "tsv"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=45,
+        )
+    except Exception as exc:
+        return {"ok": False, "error": f"tesseract execution failed: {exc}", "lines": [], "words": [], "full_text": ""}
+
+    if proc.returncode != 0:
+        return {
+            "ok": False,
+            "error": (proc.stderr or "").strip()[:300] or f"tesseract exit {proc.returncode}",
+            "lines": [],
+            "words": [],
+            "full_text": "",
+        }
+
+    words: list[dict[str, Any]] = []
+    line_groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    rows = proc.stdout.splitlines()
+    for row in rows[1:]:
+        parts = row.split("\t")
+        if len(parts) < 12:
+            continue
+        txt = parts[11].strip()
+        if not txt:
+            continue
+        try:
+            conf = float(parts[10])
+            x, y, w, h = int(parts[6]), int(parts[7]), int(parts[8]), int(parts[9])
+        except ValueError:
+            continue
+        if conf < 20.0:
+            continue
+        word_entry = {
+            "text": txt,
+            "confidence": round(conf, 1),
+            "bbox": [x, y, w, h],
+            "bbox_norm": [
+                round(x / max(1, width), 4),
+                round(y / max(1, height), 4),
+                round(w / max(1, width), 4),
+                round(h / max(1, height), 4),
+            ],
+            "has_arabic": has_arabic(txt),
+        }
+        words.append(word_entry)
+        key = (parts[2], parts[3], parts[4])
+        line_groups.setdefault(key, []).append(word_entry)
+
+    lines_out: list[dict[str, Any]] = []
+    for key in sorted(line_groups.keys(), key=lambda k: tuple(int(v) if v.isdigit() else 0 for v in k)):
+        grp = line_groups[key]
+        x1 = min(w["bbox"][0] for w in grp)
+        y1 = min(w["bbox"][1] for w in grp)
+        x2 = max(w["bbox"][0] + w["bbox"][2] for w in grp)
+        y2 = max(w["bbox"][1] + w["bbox"][3] for w in grp)
+        joined = " ".join(w["text"] for w in grp)
+        lines_out.append({
+            "text": joined,
+            "direction": "rtl" if has_arabic(joined) else "ltr",
+            "confidence": round(sum(w["confidence"] for w in grp) / len(grp), 1),
+            "bbox": [x1, y1, x2 - x1, y2 - y1],
+            "bbox_norm": [
+                round(x1 / max(1, width), 4),
+                round(y1 / max(1, height), 4),
+                round((x2 - x1) / max(1, width), 4),
+                round((y2 - y1) / max(1, height), 4),
+            ],
+        })
+
+    full_text = "\n".join(ln["text"] for ln in lines_out)
+    return {
+        "ok": True,
+        "languages": lang_arg,
+        "word_count": len(words),
+        "line_count": len(lines_out),
+        "rtl_detected": has_arabic(full_text),
+        "full_text": full_text,
+        "lines": lines_out,
+        "words": words[:120],
+    }
+
+
+def tool_analyze_reference_image(args: dict[str, Any]) -> dict[str, Any]:
+    import numpy as np
+    from sklearn.cluster import KMeans
+
+    raw_path = str(args.get("image_path") or "").strip()
+    if not raw_path:
+        raise ValueError("image_path is required")
+    img_path = ensure_inside_root(raw_path)
+    if not img_path.is_file():
+        raise FileNotFoundError(f"Reference image not found: {img_path}")
+
+    n_colors = max(3, min(10, int(args.get("n_colors", 5))))
+    run_ocr = bool(args.get("run_ocr", True))
+    ocr_langs = str(args.get("ocr_langs") or "ara+eng").strip()
+
+    with Image.open(img_path) as im:
+        orig_w, orig_h = im.size
+        rgb_img = im.convert("RGB")
+        # Thumbnail to max 150x150 preserving visual area proportions (fast & low RAM).
+        thumb = rgb_img.copy()
+        thumb.thumbnail((150, 150), Image.Resampling.BILINEAR)
+        pixels = np.asarray(thumb, dtype=np.float32).reshape(-1, 3)
+
+    unique_count = len(np.unique(pixels.astype(np.uint8), axis=0))
+    k = max(1, min(n_colors, unique_count))
+    if k == 1:
+        centers = pixels[:1]
+        labels = np.zeros(len(pixels), dtype=np.int32)
+    else:
+        km = KMeans(n_clusters=k, n_init=4, random_state=42, max_iter=100)
+        labels = km.fit_predict(pixels)
+        centers = km.cluster_centers_
+
+    counts = np.bincount(labels, minlength=k)
+    total = float(counts.sum()) or 1.0
+    clusters: list[dict[str, Any]] = []
+    for idx in np.argsort(counts)[::-1]:
+        rgb = tuple(max(0, min(255, int(round(float(c))))) for c in centers[idx])
+        share = float(counts[idx]) / total
+        clusters.append({
+            "hex": _rgb_to_hex(rgb),
+            "rgb": list(rgb),
+            "share_pct": round(share * 100.0, 2),
+            "saturation": round(_color_saturation(rgb), 3),
+            "luminance": round(_relative_luminance(rgb), 3),
+        })
+
+    # Map clusters to 60/30/10 hierarchy cleanly.
+    primary = clusters[0]
+    secondary = clusters[1] if len(clusters) > 1 else clusters[0]
+    if len(clusters) > 2:
+        # Prefer the most saturated distinct color among remaining clusters as the 10% accent.
+        accent = max(clusters[2:], key=lambda c: (c["saturation"], c["share_pct"]))
+    else:
+        accent = secondary
+
+    p_rgb = tuple(primary["rgb"])
+    suggested_text = "#FFFFFF" if _relative_luminance(p_rgb) < 0.45 else "#111827"
+    mode = "Dark" if _relative_luminance(p_rgb) < 0.35 else ("Minimal" if primary["saturation"] < 0.15 else "Light")
+    palette_60_30_10 = {
+        "primary_60": primary["hex"],
+        "secondary_30": secondary["hex"],
+        "accent_10": accent["hex"],
+        "suggested_text": suggested_text,
+        "mode": mode,
+        "measured_shares_pct": {
+            "primary_60": primary["share_pct"],
+            "secondary_30": secondary["share_pct"],
+            "accent_10": accent["share_pct"],
+        },
+    }
+
+    ocr_result = (
+        _run_tesseract_ocr(img_path, orig_w, orig_h, ocr_langs)
+        if run_ocr
+        else {"ok": True, "skipped": True, "lines": [], "words": [], "full_text": ""}
+    )
+
+    suggested_zone = _suggest_safe_zone(orig_w, orig_h)
+    return {
+        "ok": True,
+        "image_path": str(img_path),
+        "width": orig_w,
+        "height": orig_h,
+        "thumbnail_size": [thumb.size[0], thumb.size[1]],
+        "aspect_ratio": round(orig_w / max(1, orig_h), 3),
+        "suggested_safe_zone": suggested_zone,
+        "palette_60_30_10": palette_60_30_10,
+        "dominant_colors": clusters,
+        "suggested_brand_profile": _match_nearest_brand_profile(
+            palette_60_30_10["primary_60"],
+            palette_60_30_10["secondary_30"],
+            palette_60_30_10["accent_10"],
+        ),
+        "ocr": ocr_result,
+    }
+
+
+def _get_embedding_model() -> Any:
+    """Singleton ONNX TextEmbedding session loaded once per process (zero torch/tf/jax)."""
+    global _EMBED_MODEL
+    if _EMBED_MODEL is not None:
+        return _EMBED_MODEL
+    with _EMBED_LOCK:
+        if _EMBED_MODEL is not None:
+            return _EMBED_MODEL
+        VECTOR_MODELS_DIR.mkdir(parents=True, exist_ok=True)
+        os.environ.setdefault("FASTEMBED_CACHE_PATH", str(VECTOR_MODELS_DIR))
+        from fastembed import TextEmbedding
+
+        log(f"loading singleton ONNX embedding model: {EMBED_MODEL_NAME} (cache={VECTOR_MODELS_DIR})")
+        _EMBED_MODEL = TextEmbedding(model_name=EMBED_MODEL_NAME, cache_dir=str(VECTOR_MODELS_DIR))
+        return _EMBED_MODEL
+
+
+def _embed_texts(texts: list[str]) -> Any:
+    import numpy as np
+
+    model = _get_embedding_model()
+    raw_vecs = list(model.embed(texts))
+    mat = np.asarray(raw_vecs, dtype=np.float32)
+    norms = np.linalg.norm(mat, axis=1, keepdims=True)
+    norms = np.where(norms == 0.0, 1.0, norms)
+    return mat / norms
+
+
+def _init_memory_db() -> sqlite3.Connection:
+    VECTOR_MEMORY_DIR.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(VECTOR_MEMORY_DB), timeout=15)
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS memories (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL DEFAULT 'note',
+            title TEXT NOT NULL DEFAULT '',
+            key_slug TEXT UNIQUE,
+            content TEXT NOT NULL,
+            tags_json TEXT NOT NULL DEFAULT '[]',
+            metadata_json TEXT NOT NULL DEFAULT '{}',
+            model_name TEXT NOT NULL,
+            dim INTEGER NOT NULL,
+            embedding BLOB NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_memories_kind ON memories(kind)")
+    conn.commit()
+    return conn
+
+
+def _recipe_to_memory_text(name: str, recipe: dict[str, Any]) -> str:
+    desc = str(recipe.get("description") or "")
+    notes = str(recipe.get("notes") or "")
+    steps = recipe.get("steps") or []
+    step_tools = [str(s.get("tool") or s.get("method") or "") for s in steps if isinstance(s, dict)]
+    defaults = recipe.get("defaults") or {}
+    return (
+        f"Recipe: {name}\n"
+        f"Description: {desc}\n"
+        f"Notes: {notes}\n"
+        f"Steps: {', '.join(step_tools)}\n"
+        f"Defaults: {json.dumps(defaults, ensure_ascii=False)}"
+    )
+
+
+def _memory_upsert_entry(
+    kind: str,
+    title: str,
+    content: str,
+    tags: list[str] | None = None,
+    metadata: dict[str, Any] | None = None,
+    key_slug: str | None = None,
+) -> dict[str, Any]:
+    clean_content = str(content or "").strip()
+    if not clean_content:
+        raise ValueError("content must be non-empty")
+    vec = _embed_texts([f"{title}\n{clean_content}".strip() if title else clean_content])[0]
+    blob = vec.tobytes()
+    dim = int(vec.shape[0])
+    ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    tags_json = json.dumps(list(tags or []), ensure_ascii=False)
+    meta_json = json.dumps(dict(metadata or {}), ensure_ascii=False)
+    slug_val = str(key_slug).strip() or None
+
+    with _DB_LOCK:
+        conn = _init_memory_db()
+        try:
+            if slug_val:
+                conn.execute(
+                    """
+                    INSERT INTO memories (kind, title, key_slug, content, tags_json, metadata_json, model_name, dim, embedding, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(key_slug) DO UPDATE SET
+                        kind=excluded.kind,
+                        title=excluded.title,
+                        content=excluded.content,
+                        tags_json=excluded.tags_json,
+                        metadata_json=excluded.metadata_json,
+                        model_name=excluded.model_name,
+                        dim=excluded.dim,
+                        embedding=excluded.embedding,
+                        updated_at=excluded.updated_at
+                    """,
+                    (kind, title, slug_val, clean_content, tags_json, meta_json, EMBED_MODEL_NAME, dim, blob, ts, ts),
+                )
+                row = conn.execute("SELECT id FROM memories WHERE key_slug = ?", (slug_val,)).fetchone()
+                entry_id = int(row["id"]) if row else 0
+            else:
+                cur = conn.execute(
+                    """
+                    INSERT INTO memories (kind, title, key_slug, content, tags_json, metadata_json, model_name, dim, embedding, created_at, updated_at)
+                    VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (kind, title, clean_content, tags_json, meta_json, EMBED_MODEL_NAME, dim, blob, ts, ts),
+                )
+                entry_id = int(cur.lastrowid or 0)
+            conn.commit()
+            total = int(conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0])
+        finally:
+            conn.close()
+
+    return {
+        "ok": True,
+        "id": entry_id,
+        "key_slug": slug_val,
+        "kind": kind,
+        "title": title,
+        "model": EMBED_MODEL_NAME,
+        "dim": dim,
+        "db_path": str(VECTOR_MEMORY_DB),
+        "total_entries": total,
+        "updated_at": ts,
+    }
+
+
+def _memory_reindex_brain() -> dict[str, Any]:
+    items: list[tuple[str, str, str, str, list[str], dict[str, Any]]] = []
+    db = load_recipes()
+    for name, rec in (db.get("recipes") or {}).items():
+        if isinstance(rec, dict):
+            items.append((
+                "recipe",
+                name,
+                f"recipe:{name}",
+                _recipe_to_memory_text(name, rec),
+                ["recipe", "studio-brain"],
+                {"recipe_name": name},
+            ))
+    profiles = _load_brand_profiles()
+    for pname, prof in profiles.items():
+        if isinstance(prof, dict):
+            pal = prof.get("palette_60_30_10") or {}
+            txt = (
+                f"Brand Profile: {pname} ({prof.get('label', pname)})\n"
+                f"Mode: {pal.get('mode', '')} | Safe Zone: {prof.get('default_safe_zone', '')} | "
+                f"Arabic Font: {prof.get('arabic_font', '')}\n"
+                f"60/30/10 Palette: primary={pal.get('primary_60', prof.get('canvas_background'))}, "
+                f"secondary={pal.get('secondary_30', prof.get('secondary_text'))}, "
+                f"accent={pal.get('accent_10', prof.get('accent'))}"
+            )
+            items.append((
+                "brand_profile",
+                prof.get("label", pname),
+                f"brand:{pname}",
+                txt,
+                ["brand", "palette", "60-30-10"],
+                {"profile_key": pname, "palette_60_30_10": pal},
+            ))
+    if not items:
+        return {"ok": True, "indexed": 0, "db_path": str(VECTOR_MEMORY_DB)}
+
+    vecs = _embed_texts([f"{t}\n{c}" for _, t, _, c, _, _ in items])
+    ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    with _DB_LOCK:
+        conn = _init_memory_db()
+        try:
+            for (kind, title, slug_val, content, tags, meta), vec in zip(items, vecs):
+                conn.execute(
+                    """
+                    INSERT INTO memories (kind, title, key_slug, content, tags_json, metadata_json, model_name, dim, embedding, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(key_slug) DO UPDATE SET
+                        kind=excluded.kind,
+                        title=excluded.title,
+                        content=excluded.content,
+                        tags_json=excluded.tags_json,
+                        metadata_json=excluded.metadata_json,
+                        model_name=excluded.model_name,
+                        dim=excluded.dim,
+                        embedding=excluded.embedding,
+                        updated_at=excluded.updated_at
+                    """,
+                    (
+                        kind,
+                        title,
+                        slug_val,
+                        content,
+                        json.dumps(tags, ensure_ascii=False),
+                        json.dumps(meta, ensure_ascii=False),
+                        EMBED_MODEL_NAME,
+                        int(vec.shape[0]),
+                        vec.tobytes(),
+                        ts,
+                        ts,
+                    ),
+                )
+            conn.commit()
+            total = int(conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0])
+        finally:
+            conn.close()
+    return {
+        "ok": True,
+        "indexed": len(items),
+        "total_entries": total,
+        "model": EMBED_MODEL_NAME,
+        "db_path": str(VECTOR_MEMORY_DB),
+    }
+
+
+def tool_memory_search_and_learn(args: dict[str, Any]) -> dict[str, Any]:
+    import numpy as np
+
+    action = str(args.get("action") or "search").strip().lower()
+    raw_q = args.get("query_or_entry")
+    top_k = max(1, min(30, int(args.get("top_k", 5))))
+    kind_filter = str(args.get("kind") or "").strip().lower()
+
+    if action == "stats":
+        with _DB_LOCK:
+            conn = _init_memory_db()
+            try:
+                total = int(conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0])
+                by_kind = {
+                    str(r["kind"]): int(r["cnt"])
+                    for r in conn.execute("SELECT kind, COUNT(*) AS cnt FROM memories GROUP BY kind").fetchall()
+                }
+            finally:
+                conn.close()
+        return {
+            "ok": True,
+            "action": "stats",
+            "db_path": str(VECTOR_MEMORY_DB),
+            "model": EMBED_MODEL_NAME,
+            "singleton_loaded": _EMBED_MODEL is not None,
+            "total_entries": total,
+            "by_kind": by_kind,
+        }
+
+    if action in ("reindex_recipes", "reindex"):
+        res = _memory_reindex_brain()
+        res["action"] = action
+        return res
+
+    if action == "list":
+        with _DB_LOCK:
+            conn = _init_memory_db()
+            try:
+                if kind_filter:
+                    rows = conn.execute(
+                        "SELECT id, kind, title, key_slug, content, tags_json, metadata_json, updated_at FROM memories WHERE kind = ? ORDER BY updated_at DESC LIMIT ?",
+                        (kind_filter, top_k),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        "SELECT id, kind, title, key_slug, content, tags_json, metadata_json, updated_at FROM memories ORDER BY updated_at DESC LIMIT ?",
+                        (top_k,),
+                    ).fetchall()
+            finally:
+                conn.close()
+        return {
+            "ok": True,
+            "action": "list",
+            "db_path": str(VECTOR_MEMORY_DB),
+            "results": [
+                {
+                    "id": int(r["id"]),
+                    "kind": r["kind"],
+                    "title": r["title"],
+                    "key_slug": r["key_slug"],
+                    "content": r["content"][:500],
+                    "tags": json.loads(r["tags_json"] or "[]"),
+                    "metadata": json.loads(r["metadata_json"] or "{}"),
+                    "updated_at": r["updated_at"],
+                }
+                for r in rows
+            ],
+        }
+
+    if action == "delete":
+        target = str(raw_q or "").strip()
+        if not target:
+            raise ValueError("query_or_entry (id or key_slug) is required for delete")
+        with _DB_LOCK:
+            conn = _init_memory_db()
+            try:
+                if target.isdigit():
+                    cur = conn.execute("DELETE FROM memories WHERE id = ?", (int(target),))
+                else:
+                    cur = conn.execute("DELETE FROM memories WHERE key_slug = ?", (target,))
+                conn.commit()
+                deleted = int(cur.rowcount)
+            finally:
+                conn.close()
+        return {"ok": True, "action": "delete", "deleted": deleted, "target": target}
+
+    if action in ("learn", "add", "upsert", "save"):
+        if isinstance(raw_q, dict):
+            title = str(raw_q.get("title") or args.get("title") or "").strip()
+            content = str(raw_q.get("content") or raw_q.get("text") or "").strip()
+            kind = str(raw_q.get("kind") or args.get("kind") or "lesson").strip().lower()
+            tags = raw_q.get("tags") if isinstance(raw_q.get("tags"), list) else (args.get("tags") or [])
+            metadata = raw_q.get("metadata") if isinstance(raw_q.get("metadata"), dict) else (args.get("metadata") or {})
+            key_slug = str(raw_q.get("key_slug") or args.get("key_slug") or "").strip() or None
+        else:
+            content = str(raw_q or "").strip()
+            title = str(args.get("title") or content[:64]).strip()
+            kind = str(args.get("kind") or "lesson").strip().lower()
+            tags = args.get("tags") if isinstance(args.get("tags"), list) else []
+            metadata = args.get("metadata") if isinstance(args.get("metadata"), dict) else {}
+            key_slug = str(args.get("key_slug") or "").strip() or None
+        res = _memory_upsert_entry(kind=kind, title=title, content=content, tags=tags, metadata=metadata, key_slug=key_slug)
+        res["action"] = "learn"
+        return res
+
+    if action == "search":
+        query = str(raw_q.get("query") if isinstance(raw_q, dict) else (raw_q or "")).strip()
+        if not query:
+            raise ValueError("query_or_entry must be a non-empty search string")
+
+        with _DB_LOCK:
+            conn = _init_memory_db()
+            try:
+                total_rows = int(conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0])
+            finally:
+                conn.close()
+        if total_rows == 0:
+            _memory_reindex_brain()
+
+        q_vec = _embed_texts([query])[0]
+        q_dim = int(q_vec.shape[0])
+
+        with _DB_LOCK:
+            conn = _init_memory_db()
+            try:
+                if kind_filter:
+                    rows = conn.execute(
+                        "SELECT id, kind, title, key_slug, content, tags_json, metadata_json, dim, embedding, updated_at FROM memories WHERE kind = ? AND dim = ?",
+                        (kind_filter, q_dim),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        "SELECT id, kind, title, key_slug, content, tags_json, metadata_json, dim, embedding, updated_at FROM memories WHERE dim = ?",
+                        (q_dim,),
+                    ).fetchall()
+            finally:
+                conn.close()
+
+        if not rows:
+            return {"ok": True, "action": "search", "query": query, "model": EMBED_MODEL_NAME, "results": []}
+
+        mat = np.vstack([np.frombuffer(r["embedding"], dtype=np.float32) for r in rows])
+        scores = mat @ q_vec
+        order = np.argsort(scores)[::-1][:top_k]
+        results = []
+        for idx in order:
+            r = rows[int(idx)]
+            results.append({
+                "id": int(r["id"]),
+                "score": round(float(scores[int(idx)]), 4),
+                "kind": r["kind"],
+                "title": r["title"],
+                "key_slug": r["key_slug"],
+                "content": r["content"][:500],
+                "tags": json.loads(r["tags_json"] or "[]"),
+                "metadata": json.loads(r["metadata_json"] or "{}"),
+                "updated_at": r["updated_at"],
+            })
+        return {
+            "ok": True,
+            "action": "search",
+            "query": query,
+            "model": EMBED_MODEL_NAME,
+            "db_path": str(VECTOR_MEMORY_DB),
+            "singleton_loaded": _EMBED_MODEL is not None,
+            "results": results,
+        }
+
+    raise ValueError(f"Unknown action '{action}'. Use one of: search, learn, list, delete, reindex_recipes, stats")
+
+
+def _summarize_lessons_log(max_chars: int = 1200) -> str:
+    lp = BRAIN_DIR / "lessons_log.md"
+    if not lp.is_file():
+        return ""
+    text = lp.read_text(encoding="utf-8", errors="replace").strip()
+    if len(text) <= max_chars:
+        return text
+    # Keep header + most recent lessons tail.
+    head = text[:320].rstrip()
+    tail = text[-(max_chars - 350):].lstrip()
+    return f"{head}\n...\n{tail}"
+
+
+def _probe_photocraft_connectivity() -> dict[str, Any]:
+    if PHOTOCRAFT_MODE == "headless":
+        cli = _resolve_headless_cli()
+        return {
+            "reachable": cli is not None,
+            "transport": "headless-cli",
+            "cli_path": str(cli) if cli else None,
+        }
+    try:
+        with socket.create_connection((CONTROL_HOST, CONTROL_PORT), timeout=0.6):
+            return {
+                "reachable": True,
+                "transport": f"tcp://{CONTROL_HOST}:{CONTROL_PORT}",
+                "token_file_exists": TOKEN_FILE.is_file(),
+            }
+    except OSError as exc:
+        return {
+            "reachable": False,
+            "transport": f"tcp://{CONTROL_HOST}:{CONTROL_PORT}",
+            "token_file_exists": TOKEN_FILE.is_file(),
+            "note": str(exc)[:160],
+        }
+
+
+def tool_studio_preflight(args: dict[str, Any]) -> dict[str, Any]:
+    task = str(args.get("task") or "").strip()
+    if not task:
+        raise ValueError("task is required")
+    project_slug = str(args.get("project_slug") or "").strip()
+    cmd_filter = str(args.get("include_commands_filter") or "").strip()
+
+    # 1. Runtime & resource guardrails
+    os_name = "windows" if os.name == "nt" else ("darwin" if sys.platform == "darwin" else "linux")
+    constitution_path = ROOT / "STUDIO_CONSTITUTION.md"
+    banned_loaded = [m for m in ("torch", "tensorflow", "jax") if m in sys.modules]
+    runtime: dict[str, Any] = {
+        "os": os_name,
+        "mode": PHOTOCRAFT_MODE,
+        "profile": f"{os_name}-{PHOTOCRAFT_MODE}",
+        "root": str(ROOT),
+        "connectivity": _probe_photocraft_connectivity(),
+        "constitution_present": constitution_path.is_file(),
+        "skill_md_bytes": (ROOT / "skills" / "photocraft-studio" / "SKILL.md").stat().st_size
+        if (ROOT / "skills" / "photocraft-studio" / "SKILL.md").is_file()
+        else 0,
+        "resource_limits": {
+            "peak_rss_ceiling_mb": 1200,
+            "singleton_onnx_loaded": _EMBED_MODEL is not None,
+            "embed_model": EMBED_MODEL_NAME,
+            "forbidden_frameworks_loaded": banned_loaded,
+        },
+    }
+
+    # 2. Memory hits (top 5) + lessons summary
+    memory_hits: list[dict[str, Any]] = []
+    memory_warning = ""
+    try:
+        mem_res = tool_memory_search_and_learn({"action": "search", "query_or_entry": task, "top_k": 5})
+        memory_hits = mem_res.get("results") or []
+    except Exception as exc:
+        memory_warning = str(exc)[:240]
+
+    # 3. Project context (DESIGN.md + PROJECT_MEMORY.md)
+    project_context: dict[str, Any] = {"slug": project_slug or None, "exists": False}
+    if project_slug:
+        try:
+            proj_dir = _validate_project_slug(project_slug)
+            if proj_dir.is_dir():
+                project_context["exists"] = True
+                design_p = proj_dir / "DESIGN.md"
+                mem_p = proj_dir / "PROJECT_MEMORY.md"
+                if design_p.is_file():
+                    project_context["design_md"] = design_p.read_text(encoding="utf-8", errors="replace")[:2000]
+                if mem_p.is_file():
+                    mtxt = mem_p.read_text(encoding="utf-8", errors="replace")
+                    project_context["project_memory_tail"] = mtxt[-1500:]
+        except Exception as exc:
+            project_context["error"] = str(exc)[:180]
+
+    # 4. Dynamic live capabilities (always derived from runtime registries)
+    recipes = sorted((load_recipes().get("recipes") or {}).keys())
+    actions = sorted(p.name for p in ACTIONS_DIR.glob("*.atn")) if ACTIONS_DIR.is_dir() else []
+    profiles = sorted(_load_brand_profiles().keys())
+    local_fonts = list_local_font_files()
+    capabilities: dict[str, Any] = {
+        "mcp_tools_count": len(TOOLS),
+        "mcp_tools": [t["name"] for t in TOOLS],
+        "recipes_count": len(recipes),
+        "recipes": recipes,
+        "actions_count": len(actions),
+        "actions": actions,
+        "brand_profiles_count": len(profiles),
+        "brand_profiles": profiles,
+        "local_fonts_count": len(local_fonts),
+    }
+
+    if cmd_filter:
+        try:
+            matched = tool_list_commands({"filter": cmd_filter, "limit": 25})
+            capabilities["filtered_commands"] = matched.get("commands") or []
+        except Exception as exc:
+            capabilities["filtered_commands_error"] = str(exc)[:180]
+
+    out: dict[str, Any] = {
+        "ok": True,
+        "task": task,
+        "constitution_ref": "STUDIO_CONSTITUTION.md" if runtime["constitution_present"] else None,
+        "runtime": runtime,
+        "memory_hits": memory_hits,
+        "lessons_summary": _summarize_lessons_log(),
+        "project_context": project_context,
+        "capabilities": capabilities,
+    }
+    if memory_warning:
+        out["memory_warning"] = memory_warning
+    return out
+
+
 # --------------------------------------------------------------------------- MCP registry
 
 TOOLS: list[dict[str, Any]] = [
@@ -1680,7 +2535,7 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "save_learned_recipe",
-        "description": "Atomically save or update a reusable recipe in studio-brain/learned_recipes.json.",
+        "description": "Atomically save or update a reusable recipe in studio-brain/learned_recipes.json and auto-index it into local vector memory.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1723,6 +2578,57 @@ TOOLS: list[dict[str, Any]] = [
             "required": ["slug", "summary"],
         },
     },
+    {
+        "name": "analyze_reference_image",
+        "description": "Analyze a reference image locally (no torch): KMeans on a 150x150 thumbnail extracts a 60/30/10 HEX palette + nearest brand profile, and Tesseract OCR (ara+eng) extracts Arabic/English text lines with bounding-box coordinates.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "image_path": {"type": "string", "description": "Image path inside PHOTOCRAFT_ROOT."},
+                "n_colors": {"type": "integer", "default": 5, "minimum": 3, "maximum": 10},
+                "run_ocr": {"type": "boolean", "default": True},
+                "ocr_langs": {"type": "string", "default": "ara+eng"},
+            },
+            "required": ["image_path"],
+        },
+    },
+    {
+        "name": "memory_search_and_learn",
+        "description": "Local multilingual semantic memory backed by studio-brain/vector-memory/memory.sqlite, singleton fastembed ONNX embeddings (Arabic+English, no torch), and numpy cosine similarity.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["search", "learn", "list", "delete", "reindex_recipes", "stats"],
+                    "default": "search",
+                },
+                "query_or_entry": {
+                    "description": "Search query string, entry text, ID/key_slug (delete), or structured object {title, content, kind, tags, metadata, key_slug}.",
+                },
+                "top_k": {"type": "integer", "default": 5, "minimum": 1, "maximum": 30},
+                "kind": {"type": "string", "default": "", "description": "Optional filter/type: recipe, brand_profile, style, lesson, note."},
+                "title": {"type": "string", "default": ""},
+                "tags": {"type": "array", "items": {"type": "string"}, "default": []},
+                "metadata": {"type": "object", "default": {}},
+                "key_slug": {"type": "string", "default": ""},
+            },
+            "required": ["action"],
+        },
+    },
+    {
+        "name": "studio_preflight",
+        "description": "Mandatory step #1 before any design/edit task: returns runtime OS/mode/connectivity/resource limits, top 5 semantic memory hits + lessons summary, project DESIGN.md/PROJECT_MEMORY.md context, and live dynamic lists of MCP tools, recipes, .atn actions, and brand profiles.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "task": {"type": "string", "description": "Short summary of the task about to be executed."},
+                "project_slug": {"type": "string", "default": "", "description": "Optional active project slug under projects/<slug>/."},
+                "include_commands_filter": {"type": "string", "default": "", "description": "Optional engine command substring filter."},
+            },
+            "required": ["task"],
+        },
+    },
 ]
 
 HANDLERS = {
@@ -1740,6 +2646,9 @@ HANDLERS = {
     "save_learned_recipe": tool_save_learned_recipe,
     "init_design_project": tool_init_design_project,
     "sync_project_memory": tool_sync_project_memory,
+    "analyze_reference_image": tool_analyze_reference_image,
+    "memory_search_and_learn": tool_memory_search_and_learn,
+    "studio_preflight": tool_studio_preflight,
 }
 
 

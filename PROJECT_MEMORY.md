@@ -216,6 +216,55 @@
 
 ---
 
+## Turn 11 — Remote Linux Setup, Local AI MCP Tools (16), Arabic RTL `studio-panel/`, Rust CI & Live Preview
+- **Setup & Toolchains:**
+  - Ran `scripts/setup-remote-linux.sh`: installed `fastembed 0.10.0`, `onnxruntime 1.32.0`, `scikit-learn 1.10.0`, `numpy 2.5.5`, `requests 2.34.2` in user site (no `/opt` edits), downloaded PhotoCraft `v0.24.6` into `.local-bin/` (extracted under `.local-bin/bin/`) and `.local-web/` (nested `photocraft-web-0.24.6/`), ran `pip cache purge`.
+  - Installed `tesseract-ocr` `5.3.4` with `ara`, `eng`, and `osd` language packs.
+  - Installed minimal user-space Rust `1.101.0` (`rustc`, `cargo`, `rustfmt`, `clippy`) into `$HOME/.rustup` / `$HOME/.cargo` without touching `/opt`; appended safe env vars (`CARGO_BUILD_JOBS=1`, `CARGO_INCREMENTAL=0`, `RUSTFLAGS="-C debuginfo=0"`) to `~/.bashrc` and `~/.profile`.
+  - Created `.github/workflows/build-rust-release.yml` (`workflow_dispatch`, `windows-latest` & `ubuntu-latest` 16 GB RAM runners).
+- **`photocraft-web-0.24.6` Quirk Fixed:**
+  - Browser verification discovered `app/photocraft-web.js` imports `./snippets/eframe-d31a8450ea12dfc1/inline0.js` relative to `/app/`, while `snippets/` sits at web root; also `/fonts/manifest.txt` returned 404.
+  - Fixed both server-side in `scripts/serve-web.py` and `studio-panel/server/index.ts` (maps `/app/snippets/` -> `<web_root>/snippets/`, serves dynamic `/fonts/manifest.txt` from `ROOT/fonts/`, returns `204` for `/favicon.ico`). Verified live rendering in built-in browser (`/` and `/?webgl`).
+- **`mcp/server.py` Upgraded (`v1.1.0`, 14 → 16 Tools, Zero `torch`/`tf`/`jax`):**
+  - Updated `_resolve_headless_cli()` to check `.local-bin/bin/photocraft-cli` and `.local-bin/bin/photocraft`.
+  - Added `analyze_reference_image` (`scikit-learn` KMeans on `150x150` thumbnail -> `60/30/10` HEX + nearest brand profile + safe zone + `tesseract ara+eng` TSV OCR coordinates).
+  - Added `memory_search_and_learn` (singleton `fastembed` ONNX `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, 384-dim, SQLite `studio-brain/vector-memory/memory.sqlite`, `numpy` cosine similarity); auto-linked into `save_learned_recipe`.
+- **`studio-panel/` Built (React 19 + Vite + Express 5 + TS):**
+  - Same-origin `/photocraft/` static mount with `COOP: same-origin`, `COEP: require-corp`, `CORP: same-origin`.
+  - `@modelcontextprotocol/sdk` stdio client pool (`studio-panel/mcp.servers.json`, extensible).
+  - Unified chat engine supporting Local Studio MCP Agent, Vercel AI SDK (`ai` + OpenAI/Gemini/Anthropic/compatible), and `@opencode-ai/sdk`.
+  - Dynamic RTL tabs (10 recipes, 4 `.atn` actions, 16 `60/30/10` brand profiles, 7 Arabic fonts + installer, semantic memory search, MCP tools list).
+  - Reference image upload, `DESIGN.md` modal editor, and "حفظ التصميم كوصفة وتعلّم الذوق" (`save_learned_recipe` + `memory_search_and_learn` + `sync_project_memory`).
+  - Updated `Dockerfile`, `docker-compose.yml`, `launch-photocraft-mcp.bat` (`--panel`), `.gitignore`, `SKILL.md` (`7,812 B` `< 8 KB`), `README.md`, and `PROJECT_MAP.md`.
+- **E2E & Memory Verification (`PASS`):**
+  - Python local AI E2E: `analyze_reference_image` extracted `#06231A`/`#E1D2B3`/`#C4A027` + matched `luxury_gold_noir` + OCR `ok=True`; `memory_search_and_learn` indexed `26` items (Arabic query top hit `0.7869`, English query `cinematic_color_grade` `0.6799`); singleton verified; zero `torch`/`tensorflow`/`jax`; script Peak RSS **`822.0 MB`**.
+  - `studio-panel/` build & API E2E: `tsc --noEmit` + `vite build` passed (`276 kB` JS / `84 kB` gzip); `/api/health` (`16` tools, COOP/COEP/CORP), `/api/brain` (`10`/`4`/`16`/`7`), `/api/reference/analyze`, `/api/chat`, and `/api/taste/learn` all passed (`200 OK`); test artifacts cleaned.
+  - Combined live RSS: Node (`65.6 MB`) + Python MCP with ONNX loaded (`760.2 MB`) = **`825.8 MB`** (`< 1.2 GB`).
+
+---
+
+## Turn 12 — Constitution, `studio_preflight` (#17), 11th Recipe, `studio-panel/` Presets & Chat Transfer, Headless CLI E2E & Push
+- **Project Constitution:** Created `STUDIO_CONSTITUTION.md` covering Dual-Repo rules (`ms-photocraft-studio` active vs `theeng-expo-mostafa/photocraft` read-only Rust core reference), Mandatory `studio_preflight` workflow, Language & Skill-size cap (`< 8 KB`), Windows `E:` + Linux `< 1.2 GB` RSS isolation law, and 8-axis Forensics / 3-point Anti-Copy / `60/30/10` / Safe-Zone rules.
+- **MCP Server Upgraded (`v1.2.0`, 16 → 17 Tools):**
+  - Added `studio_preflight(task, project_slug="", include_commands_filter="")` returning runtime OS/mode/connectivity/resource limits, top-5 semantic memory hits + `lessons_log.md` summary, project `DESIGN.md`/`PROJECT_MEMORY.md`, and dynamic lists of all 17 tools, 11 recipes, 4 `.atn` actions, and 16 brand profiles.
+  - Updated `ControlClient._call_headless()` to invoke `.local-bin/bin/photocraft-cli serve --no-gpu --automation-read-root <ROOT> --automation-write-root <ROOT>` (verified live: `engine.commands` returned `1,040` commands, and `photocraft-cli run` created & inspected a `.psd` cleanly).
+- **11th Recipe Added (`separate_subject_and_clean_bg`):**
+  - Added to `studio-brain/learned_recipes.json` using verified `0.24.6` command schemas (`mobde3.export` -> `mobde3.task.start` `subject.mask` -> `mobde3.selectFromMask` -> `layer.new.layerViaCopy` -> `layer.setProps` -> `layer.select` -> `mobde3.selectFromMask` -> `select.modify.expand` `radius` -> `edit.fill` `contentAware` -> `select.deselect` -> `get_preview`).
+  - Documented in `skills/photocraft-studio/references/photoshop-workflows.md` with the `MOBDE3_BG_MODEL` (`RMBG-2.0` / `BiRefNet` ONNX) upgrade path.
+- **`studio-panel/` Upgrades (`v1.2.0`):**
+  - Added 8 one-click SDK/Provider presets in `server/chatEngine.ts` + `src/components/SettingsDialog.tsx`: `Local MCP`, `Google Gemini Free Tier`, `OpenRouter Free`, `Groq Free`, `GitHub Models`, `Ollama Local`, `LM Studio Local`, and `OpenCode SDK` (`http://127.0.0.1:4096`).
+  - Auto-injected compact `STUDIO_CONSTITUTION.md` + `SKILL.md` + live `studio_preflight` into all 3 chat engines (`local-studio`, `vercel-ai`, `opencode`).
+  - Added Chat Export (`JSON` / `Markdown`), Import (`JSON`), and optional project persistence (`projects/<slug>/chat_history.json` via `GET`/`PUT /api/projects/:slug/chat`).
+  - Visual polish: `dir="auto"` on English recipe/profile descriptions and spaced font labels (`Amiri Bold`, `IBM Plex Sans Arabic Bold`).
+- **Docs & Skill Budget:** Updated `skills/photocraft-studio/SKILL.md` (**`5,465` bytes** `< 8 KB`), `README.md`, `PROJECT_MAP.md`, and `PROJECT_MEMORY.md`.
+- **Full E2E & Memory Verification (`PASS`):**
+  - `mcp/server.py` stdio `tools/list` = `17`; `studio_preflight` + headless CLI (`1,040` commands + `photocraft-cli run`) passed (`Peak RSS = 656.9 MB`, zero `torch`/`tf`/`jax`).
+  - `studio-panel/` build (`tsc --noEmit` + `vite build`) and API E2E passed: `/api/health` (`17` tools), `/api/brain` (`11`/`4`/`16`/`7`), `reindex_recipes` (`27` entries), `/api/chat/presets` (all `8`), `/api/chat` across all 3 engines (`preflight=True`, `const=True`, `skill=True`), and `chat_history.json` round-trip.
+  - Live browser verification (`http://localhost:8080/?v=12`): `MCP: 17 أداة`, `الوصفات 11` with `dir="auto"`, `الخطوط` with `Amiri Bold`, `الإعدادات` with 8 presets, 4 chat export/import/save buttons, and embedded `/photocraft/` canvas rendered.
+  - Combined live RSS: Node (`66.4 MB`) + Python MCP with ONNX (`667.4 MB`) = **`733.8 MB`** (`< 1.2 GB`).
+
+---
+
 ## Key Decisions & Guardrails
 
 1. **Strict `E:` Isolation:** Everything (data, MCP env, pip cache, fonts, custom helper, CLI if downloaded) stays inside `E:\Programs\PhotoCraft-Mobde3\`. Never install globally or pollute `C:`.
@@ -225,12 +274,12 @@
 
 ---
 
-## Resolved Items (Turns 5–8) & Remaining Optional Steps
+## Resolved Items (Turns 5–12) & Remaining Optional Steps
 
-- [x] Build `photocraft-mcp` using pure stdlib + bundled `Pillow`/`requests` (0 installs on `C:`).
-- [x] Live-test `CRAFT_FONT_STORE` (incl. recursive `fonts\custom\`) with `IBM Plex Sans Arabic`, `Tajawal`, `Amiri`, `Lalezar`.
-- [x] Use Live Control Port (`127.0.0.1:7878`) without downloading the 206 MB zip.
-- [x] Live-test Arabic RTL rendering (`direction: "rtl"`), `dropShadow`, and `stroke`.
-- [x] Register `photocraft-mcp` in Antigravity MCP config (`12` tools, `29` protocol methods).
-- [ ] Optional: live-test `Lemonada` (variable font), `Aref Ruqaa`, `subject_cutout_offline`, and `Quick-Object-Extraction.atn` on a real subject photo.
-- [ ] Optional: add custom `.cube` LUTs to `studio-brain/luts/` or extend `mobde3_photo_helper.py` via `PHOTOCRAFT_MOBDE3_HELPER`.
+- [x] Create `STUDIO_CONSTITUTION.md` and enforce mandatory `studio_preflight` (#17).
+- [x] Upgrade `photocraft-mcp` to `v1.2.0` (`17` tools, `29` protocol methods, headless CLI `serve` verified).
+- [x] Add 11th recipe `separate_subject_and_clean_bg` with RMBG-2.0/BiRefNet upgrade path.
+- [x] Upgrade Arabic RTL `studio-panel/` with 8 SDK presets, auto-preflight injection, chat export/import/history, and RTL visual polish.
+- [x] Verify all E2E tests, headless CLI, live browser preview, and Peak RSS (`733.8 MB` < `1.2 GB`).
+- [ ] Optional: live-test `Lemonada` (variable font), `Aref Ruqaa`, `separate_subject_and_clean_bg`, and `Quick-Object-Extraction.atn` on a real subject photo on Windows Portable.
+- [ ] Optional: add custom `.cube` LUTs to `studio-brain/luts/` or upgrade `MOBDE3_BG_MODEL` to RMBG-2.0 / BiRefNet ONNX.

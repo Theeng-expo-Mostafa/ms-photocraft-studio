@@ -2,7 +2,7 @@
 
 Reusable multi-step recipes stored in `studio-brain/learned_recipes.json` and executed via `run_recipe(recipe_name, params={})`. All engine commands and parameter shapes match PhotoCraft-Mobde3 `0.24.6`.
 
-## Recipe Reference Table (10 Total)
+## Recipe Reference Table (11 Total)
 
 | Recipe | Purpose | Key Parameters & Defaults | Underlying Tools / `0.24.6` Commands | When to Pick It |
 | --- | --- | --- | --- | --- |
@@ -16,12 +16,14 @@ Reusable multi-step recipes stored in `studio-brain/learned_recipes.json` and ex
 | `portrait_retouch_base` | Add a non-destructive 50% neutral gray Dodge & Burn layer set to `softLight` above the active layer, with PNG preview. | `layer_name` (`Dodge & Burn (50% Gray)`), `blend_mode` (`softLight`), `opacity` (`1.0`), `preview_path` | `layer.new.layer` -> `edit.fill` (`contents: "gray"`) -> `layer.setProps` -> `get_preview` | Preparing a portrait or product photo for reversible shadow/highlight sculpting before flattening. |
 | `watermark_stamp` | Add a corner text watermark via `add_styled_text_layer`, reduce layer opacity, and export PNG preview. | `text` (`© Brand Studio`), `font`, `size` (`28`), `color` (`#FFFFFF`), `align` (`right`), `box` (`[660, 1210, 340, 70]`), `opacity` (`0.35`), `preview_path` | `add_styled_text_layer` -> `layer.setProps` -> `get_preview` | Stamping subtle, reversible brand attribution onto client drafts or social proofs. |
 | `social_resize_export` | Resize active document to target social dimensions, save editable `.psd`/`.pcraft`, and export PNG preview. | `width` (`1080`), `height` (`1350`), `resample` (`bicubicSharper`), `output_doc_path`, `preview_path` | `image.imageSize` -> `save_document` -> `get_preview` | Producing final platform-sized deliverables from an open master layout. |
+| `separate_subject_and_clean_bg` | Extract subject mask, duplicate subject onto an independent layer above, and heal the background footprint with Content-Aware Fill. | `m3rg_path`, `mask_path`, `subject_layer_name` (`Subject Cutout`), `bg_layer_name` (`Background`), `expand_px` (`6`), `gpu` (`true`), `preview_path` | `mobde3.export` -> `mobde3.task.start` (`op: "subject.mask"`) -> `mobde3.selectFromMask` -> `layer.new.layerViaCopy` -> `layer.setProps` -> `layer.select` -> `mobde3.selectFromMask` -> `select.modify.expand` (`radius`) -> `edit.fill` (`contentAware`) -> `select.deselect` -> `get_preview` | Repositioning subjects, text-behind-subject layouts, or clean-plate background replacement without ruining background texture. |
 
 ## Non-Destructive Layering Hygiene
 - **Adjustment layers over baked edits:** `cinematic_color_grade` uses `layer.newAdjustmentLayer.colorLookup` (`lut` presets: `none`, `warm`, `cool`, `tealOrange`, `bleachBypass`, `fadedFilm`, `dayForNight`, `monoContrast`, `crossProcess`) and `layer.newAdjustmentLayer.vibrance`. Dial back `opacity` (`0..1`) instead of erasing pixels.
 - **50% gray Dodge & Burn:** `portrait_retouch_base` creates a separate neutral gray layer (`edit.fill` with `contents: "gray"`, `opacity: 100`) and sets `blend: "softLight"` via `layer.setProps`. Painting black/white at low flow shapes light reversibly without altering the base photo.
 - **Opacity range gotcha (`0.24.6`):** `layer.setProps.opacity` and `layer.newAdjustmentLayer.*.opacity` use **`0..1`**, whereas `edit.fill.opacity` and `layer.layerStyle.blendingOptions.opacity` use **`0..100`**.
 - **Watermark placement:** `add_styled_text_layer` does not accept a top-level layer opacity field, so `watermark_stamp` follows it with `layer.setProps({"opacity": 0.35})`. Override `box` (`[x, y, w, h]`) whenever the canvas is not `1080x1350` (for `yt_16_9`, keep clear of the bottom-right timestamp corner `x >= 80%, y >= 82%`).
+- **Upgrading the Cutout / Matting Model (`separate_subject_and_clean_bg`):** Default local model is `isnet-general-use/isnet-general-use.onnx` (`170.4 MB`, Apache-2.0). To upgrade hair/edge fidelity later, place **RMBG-2.0** or **BiRefNet** ONNX weights under `mobde3/models/` and set `MOBDE3_BG_MODEL` in OS env or `PhotoCraftData/.env.local`; `custom/mobde3_custom_helper.py` automatically falls back to `isnet-general-use.onnx` if the upgraded file is missing. Also remember `mobde3.task.start` is async — poll `mobde3.task.poll` until `state == "done"` before calling `mobde3.selectFromMask`.
 
 ## Pairing `social_resize_export` with `studio-brain/brand_profiles.json`
 1. Pick one isolated profile from `studio-brain/brand_profiles.json` (`16` profiles total, including 6 luxury palettes: `luxury_gold_noir`, `luxury_oud_amber`, `luxury_royal_emerald`, `luxury_sapphire_silver`, `luxury_pearl_graphite`, `luxury_burgundy_rosegold`).

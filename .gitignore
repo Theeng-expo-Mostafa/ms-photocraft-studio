@@ -23,6 +23,9 @@ projects/*
 # Linux/Docker downloaded runtimes & caches
 .local-bin/
 .local-web/
+studio-brain/vector-memory/models/
+studio-brain/vector-memory/*.sqlite*
+studio-panel/dist/
 __pycache__/
 *.pyc
 node_modules/

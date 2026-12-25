@@ -30,8 +30,15 @@ set "PHOTOCRAFT_CONTROL_PORT=7878"
 set "PHOTOCRAFT_CONTROL_TOKEN_FILE=%TOKEN_FILE%"
 set "PHOTOCRAFT_MOBDE3_MODELS=%ROOT%\mobde3\models"
 
-REM Rollback: pass --vanilla to skip custom helper and use built-in mobde3\mobde3_photo_helper.py
-if /I "%~1"=="--vanilla" (
+REM Flags: --vanilla skips custom helper; --panel also starts Arabic RTL studio-panel on http://localhost:8080
+set "START_PANEL=0"
+set "USE_VANILLA=0"
+for %%A in (%*) do (
+    if /I "%%~A"=="--vanilla" set "USE_VANILLA=1"
+    if /I "%%~A"=="--panel" set "START_PANEL=1"
+)
+
+if "%USE_VANILLA%"=="1" (
     set "PHOTOCRAFT_MOBDE3_HELPER="
     echo Starting PhotoCraft-Mobde3 [VANILLA helper] (Portable + Control Port 127.0.0.1:7878)...
 ) else (
@@ -39,4 +46,16 @@ if /I "%~1"=="--vanilla" (
     echo Starting PhotoCraft-Mobde3 [CUSTOM helper] (Portable + Control Port 127.0.0.1:7878)...
 )
 start "" "%ROOT%\PhotoCraft-Mobde3.exe" --control 7878 --control-token-file "%TOKEN_FILE%"
+
+if "%START_PANEL%"=="1" (
+    if exist "%ROOT%\studio-panel\dist\server\index.js" (
+        echo Starting Studio Panel on http://localhost:8080 (PHOTOCRAFT_MODE=live)...
+        set "PHOTOCRAFT_ROOT=%ROOT%"
+        set "PHOTOCRAFT_MODE=live"
+        set "STUDIO_PANEL_PORT=8080"
+        start "MS PhotoCraft Studio Panel" cmd /k "cd /d ""%ROOT%\studio-panel"" && node dist\server\index.js"
+    ) else (
+        echo [WARN] studio-panel\dist\server\index.js not built yet. Run: cd studio-panel ^&^& npm install ^&^& npm run build
+    )
+)
 exit /b 0

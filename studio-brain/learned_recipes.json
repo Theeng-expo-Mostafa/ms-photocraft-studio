@@ -463,6 +463,96 @@
           }
         }
       ]
+    },
+    "separate_subject_and_clean_bg": {
+      "description": "Isolate the primary subject onto an independent layer above the background via offline ONNX subject.mask -> mobde3.selectFromMask, then clean the removed subject footprint on the background layer using Content-Aware Fill.",
+      "notes": "Async step 1: after mobde3.task.start returns {task: id}, poll photocraft_call('mobde3.task.poll', {'task': id}) until state == 'done', then pass result.path as {{mask_path}} to the subsequent steps (selectFromMask -> duplicate cutout -> expand selection -> contentAware fill on background -> deselect). Supports upgrading MOBDE3_BG_MODEL to RMBG-2.0 or BiRefNet ONNX later with automatic fallback to isnet-general-use.onnx.",
+      "defaults": {
+        "m3rg_path": "PhotoCraftData/subject_input.m3rg",
+        "work_dir": "PhotoCraftData",
+        "out_dir": "PhotoCraftData",
+        "mask_path": "PhotoCraftData/subject_mask.m3rg",
+        "subject_layer_name": "Subject Cutout",
+        "bg_layer_name": "Background",
+        "expand_px": 6,
+        "gpu": true,
+        "preview_path": "PhotoCraftData/separate_clean_bg_preview.png"
+      },
+      "steps": [
+        {
+          "tool": "mobde3.export",
+          "params": {
+            "path": "{{m3rg_path}}",
+            "source": "composite",
+            "composite": true,
+            "region": "canvas"
+          }
+        },
+        {
+          "tool": "mobde3.task.start",
+          "params": {
+            "op": "subject.mask",
+            "input": "{{m3rg_path}}",
+            "work": "{{work_dir}}",
+            "out": "{{out_dir}}",
+            "save": false,
+            "gpu": "{{gpu}}"
+          }
+        },
+        {
+          "tool": "mobde3.selectFromMask",
+          "params": {
+            "path": "{{mask_path}}"
+          }
+        },
+        {
+          "tool": "layer.new.layerViaCopy",
+          "params": {}
+        },
+        {
+          "tool": "layer.setProps",
+          "params": {
+            "name": "{{subject_layer_name}}"
+          }
+        },
+        {
+          "tool": "layer.select",
+          "params": {
+            "name": "{{bg_layer_name}}"
+          }
+        },
+        {
+          "tool": "mobde3.selectFromMask",
+          "params": {
+            "path": "{{mask_path}}"
+          }
+        },
+        {
+          "tool": "select.modify.expand",
+          "params": {
+            "radius": "{{expand_px}}"
+          }
+        },
+        {
+          "tool": "edit.fill",
+          "params": {
+            "contents": "contentAware",
+            "mode": "normal",
+            "opacity": 100
+          }
+        },
+        {
+          "tool": "select.deselect",
+          "params": {}
+        },
+        {
+          "tool": "get_preview",
+          "params": {
+            "output_path": "{{preview_path}}",
+            "mode": "canvas"
+          }
+        }
+      ]
     }
   }
 }
