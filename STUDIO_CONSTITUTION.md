@@ -66,3 +66,13 @@ Before executing **any** design, editing, refactoring, or asset task, every agen
    - `reel_9_16`: `1080×1920` (margins: top 14%, right 14%, bottom 22%, left 8%)
    - `yt_16_9`: `1280×720` (margins: top 9%, right 10%, bottom 18%, left 8%; **keep bottom-right `x >= 80%, y >= 82%` clear of the timestamp badge**).
 4. **Non-Destructive Default:** Prefer adjustment layers (`colorLookup`, `vibrance`, `curves`), 50% neutral gray `softLight` Dodge & Burn, layer masks, and separate `Subject Cutout` + `Clean Background` layers over destructive pixel edits.
+
+---
+
+## 6. Mandatory Auto-Sync & Push Law
+
+- **Push Immediately After Local Changes:** After **any** local modification or recorded update on the Windows machine — especially `launch-photocraft-mcp.bat`, `launch-studio-silent.vbs`, `.graphifyignore`, `requirements-studio.txt`, `PROJECT_MEMORY.md`, `PROJECT_MAP.md`, `studio-brain/*`, or `mcp/server.py` — the local agent **MUST** immediately:
+  1. Run a **security audit** (zero secrets, zero tokens, zero forbidden/binary files staged).
+  2. Create a clean **`git commit`** in English.
+  3. Execute **`git push origin main`** immediately so `origin/main` stays synchronized in real time and Remote Agents always see every local change without merge conflicts.
+- **Pull First on Every Session:** Every agent (local or remote) **MUST** start its session with **`git pull origin main`** before inspecting or modifying any repository file.

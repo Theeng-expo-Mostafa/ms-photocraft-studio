@@ -47,6 +47,10 @@ description: Drive PhotoCraft 0.24.6 (Windows live TCP 127.0.0.1:7878 or Linux h
 - React/Vite Arabic RTL UI + Express 5/TS backend serving `.local-web/` same-origin at `/photocraft/` (`COOP/COEP/CORP`, `/app/snippets/` fallback, dynamic `/fonts/manifest.txt`).
 - Connects via `@modelcontextprotocol/sdk` (`studio-panel/mcp.servers.json`), auto-injects `STUDIO_CONSTITUTION.md` + `SKILL.md` + `studio_preflight`, supports one-click presets (**Local MCP**, **Gemini Free**, **OpenRouter Free**, **Groq Free**, **GitHub Models**, **Ollama**, **LM Studio**, **OpenCode SDK** `http://127.0.0.1:4096`), and exports/imports chat JSON/MD.
 
+## Mandatory Auto-Sync & Push Law
+- **Pull first:** Every local or remote agent MUST run `git pull origin main` at session start before any edit.
+- **Push immediately:** After any local edit or record update (especially `launch-photocraft-mcp.bat`, `launch-studio-silent.vbs`, `.graphifyignore`, `requirements-studio.txt`, `PROJECT_MEMORY.md`, `PROJECT_MAP.md`, `studio-brain/*`, `mcp/server.py`), run a secret/forbidden-file audit, create a clean `git commit`, and run `git push origin main` immediately to keep remote agents synced with zero conflicts.
+
 ## Engine Quirks (`0.24.6`) & References
 - `file.export.quickExport` & `file.saveACopy` disabled in automation mode; use `get_preview()`.
 - `stroke`/`dropShadow` are separate `layer.layerStyle.*` commands; `type.fonts.catalog`/`install` absent.

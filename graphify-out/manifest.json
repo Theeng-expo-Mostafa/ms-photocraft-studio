@@ -1,8 +1,8 @@
 {
   "mcp/server.py": {
-    "mtime": 1798232420.9073198,
-    "seen": 1798232544.8446202,
-    "ast_hash": "f4dd4ec9113a9dd23bc083a0a4aeb0bb",
+    "mtime": 1798236592.1758406,
+    "seen": 1798237099.1821775,
+    "ast_hash": "ad4d6035e3a9299573250cdcb8358553",
     "semantic_hash": ""
   },
   "skills/photocraft-studio/agents/studio-operator.yaml": {
@@ -24,9 +24,9 @@
     "semantic_hash": ""
   },
   "studio-brain/learned_recipes.json": {
-    "mtime": 1798232417.8026512,
-    "seen": 1798232544.8446202,
-    "ast_hash": "2df27680f3dc18f094926a021919a811",
+    "mtime": 1798236592.184646,
+    "seen": 1798237099.1821775,
+    "ast_hash": "c7e2ffc576ec7bfd7dff54a82aa91150",
     "semantic_hash": ""
   },
   "ATTRIBUTION.md": {
@@ -36,15 +36,15 @@
     "semantic_hash": ""
   },
   "PROJECT_MAP.md": {
-    "mtime": 1798232377.7055898,
-    "seen": 1798232544.8446202,
-    "ast_hash": "4bae2ef55c4941c4d18e3ca1a978e658",
+    "mtime": 1798237737.2169006,
+    "seen": 1798237887.3754432,
+    "ast_hash": "117d55aaf8c0f28c825b15bc0b8e314c",
     "semantic_hash": ""
   },
   "PROJECT_MEMORY.md": {
-    "mtime": 1798232466.5186775,
-    "seen": 1798232544.8446202,
-    "ast_hash": "07f0d326d4c2dc529820971d9f0188f9",
+    "mtime": 1798237800.5161266,
+    "seen": 1798237887.3754432,
+    "ast_hash": "a0e2fddfe676bef6afbf1072c4587a79",
     "semantic_hash": ""
   },
   "README.txt": {
@@ -90,9 +90,9 @@
     "semantic_hash": ""
   },
   "skills/photocraft-studio/SKILL.md": {
-    "mtime": 1798231457.925817,
-    "seen": 1798231637.5307062,
-    "ast_hash": "e7187f3b964fbc34f98427aec0c2f32a",
+    "mtime": 1798237729.8284395,
+    "seen": 1798237887.3754432,
+    "ast_hash": "644fc0dc3276d332a482b7e8a37a572b",
     "semantic_hash": ""
   },
   "skills/photocraft-studio/agent.md": {
@@ -138,9 +138,9 @@
     "semantic_hash": ""
   },
   "skills/photocraft-studio/references/photoshop-workflows.md": {
-    "mtime": 1798229290.7089598,
-    "seen": 1798229528.9314537,
-    "ast_hash": "56e3cef448511b7ae8b59d2de5669b33",
+    "mtime": 1798236592.1826305,
+    "seen": 1798237099.183174,
+    "ast_hash": "cea2eb556eec598381c4e0f9382633cd",
     "semantic_hash": ""
   },
   "studio-brain/actions/README.md": {
@@ -168,15 +168,15 @@
     "semantic_hash": ""
   },
   "docker-compose.yml": {
-    "mtime": 1798232435.9816675,
-    "seen": 1798232544.8446202,
-    "ast_hash": "4139b7f95c6d0405db12f1a0f89f1f49",
+    "mtime": 1798236592.1714263,
+    "seen": 1798237099.1821775,
+    "ast_hash": "35b1b8261111559e2daeba4e6b537b01",
     "semantic_hash": ""
   },
   "scripts/serve-web.py": {
-    "mtime": 1798232430.6120598,
-    "seen": 1798232544.8446202,
-    "ast_hash": "f1a949f1c54804e4c2591fa115bef3fd",
+    "mtime": 1798236592.1781447,
+    "seen": 1798237099.1821775,
+    "ast_hash": "9b26c655c1f7baeec97f7774cb5c8b57",
     "semantic_hash": ""
   },
   "scripts/setup-remote-linux.sh": {
@@ -186,15 +186,147 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1798232464.426077,
-    "seen": 1798232544.8446202,
-    "ast_hash": "dfefa93462cc53fc52bcb2efca6d592c",
+    "mtime": 1798236592.1694055,
+    "seen": 1798237099.183174,
+    "ast_hash": "129ce422dd8b7ab354319b0867838e93",
     "semantic_hash": ""
   },
   "requirements-studio.txt": {
-    "mtime": 1798232428.3553991,
-    "seen": 1798232544.8446202,
-    "ast_hash": "b8ea9ed834c83dc471325b20ef52ae81",
+    "mtime": 1798237731.7103627,
+    "seen": 1798237887.3754432,
+    "ast_hash": "5b4045665fdf7812480457033cd811df",
+    "semantic_hash": ""
+  },
+  ".github/workflows/build-rust-release.yml": {
+    "mtime": 1798236592.1625874,
+    "seen": 1798237099.1821775,
+    "ast_hash": "1594cc6ff4263f9d94bad7c5413deef8",
+    "semantic_hash": ""
+  },
+  "studio-panel/mcp.servers.json": {
+    "mtime": 1798236592.1872404,
+    "seen": 1798237099.1821775,
+    "ast_hash": "bb9eef5d8eda09809de5218cfa93efad",
+    "semantic_hash": ""
+  },
+  "studio-panel/package.json": {
+    "mtime": 1798236592.1925511,
+    "seen": 1798237099.1821775,
+    "ast_hash": "4db1f396fbb9e6d4b66612632440cea7",
+    "semantic_hash": ""
+  },
+  "studio-panel/server/brainReader.ts": {
+    "mtime": 1798236592.1949751,
+    "seen": 1798237099.1821775,
+    "ast_hash": "59ad6c10b41060bac36837448a89bfcc",
+    "semantic_hash": ""
+  },
+  "studio-panel/server/chatEngine.ts": {
+    "mtime": 1798236592.1970582,
+    "seen": 1798237099.1821775,
+    "ast_hash": "0b0e75f8a5da1121ca0b2f459b0d9eea",
+    "semantic_hash": ""
+  },
+  "studio-panel/server/index.ts": {
+    "mtime": 1798236592.1980693,
+    "seen": 1798237099.1821775,
+    "ast_hash": "c1882a740c7cebe367b4aa3486b0acde",
+    "semantic_hash": ""
+  },
+  "studio-panel/server/mcpManager.ts": {
+    "mtime": 1798236592.1990695,
+    "seen": 1798237099.1821775,
+    "ast_hash": "cbe2773de395027a50aa193196f79a53",
+    "semantic_hash": ""
+  },
+  "studio-panel/server/paths.ts": {
+    "mtime": 1798236592.201086,
+    "seen": 1798237099.1821775,
+    "ast_hash": "10cb168f8ed3ee26ce59717d5912299e",
+    "semantic_hash": ""
+  },
+  "studio-panel/src/App.tsx": {
+    "mtime": 1798236592.202135,
+    "seen": 1798237099.1821775,
+    "ast_hash": "da5292bb735119f33bcfae7c6f8c4249",
+    "semantic_hash": ""
+  },
+  "studio-panel/src/api.ts": {
+    "mtime": 1798236592.204581,
+    "seen": 1798237099.1821775,
+    "ast_hash": "38b8d046a35addf4722c1788bbb5ef0d",
+    "semantic_hash": ""
+  },
+  "studio-panel/src/components/AgentChatPanel.tsx": {
+    "mtime": 1798236592.2057571,
+    "seen": 1798237099.1821775,
+    "ast_hash": "86890bcf74f40fba12bd9cf1018d98de",
+    "semantic_hash": ""
+  },
+  "studio-panel/src/components/DynamicDrawer.tsx": {
+    "mtime": 1798236592.2073667,
+    "seen": 1798237099.1821775,
+    "ast_hash": "f1acde243f56fdeb9cc4d6ea91994bae",
+    "semantic_hash": ""
+  },
+  "studio-panel/src/components/SettingsDialog.tsx": {
+    "mtime": 1798236592.2083528,
+    "seen": 1798237099.1821775,
+    "ast_hash": "afe72302ff4e4668d3ba3dfb8f24db6a",
+    "semantic_hash": ""
+  },
+  "studio-panel/src/components/WorkspaceStage.tsx": {
+    "mtime": 1798236592.210256,
+    "seen": 1798237099.183174,
+    "ast_hash": "6fc53eb9a35f6760375120078f5a5a04",
+    "semantic_hash": ""
+  },
+  "studio-panel/src/main.tsx": {
+    "mtime": 1798236592.212887,
+    "seen": 1798237099.183174,
+    "ast_hash": "64154a4ebf59da848d965dfb72ae082c",
+    "semantic_hash": ""
+  },
+  "studio-panel/src/types.ts": {
+    "mtime": 1798236592.2138832,
+    "seen": 1798237099.183174,
+    "ast_hash": "79efda4a86a3fa19a3574889c79cb206",
+    "semantic_hash": ""
+  },
+  "studio-panel/tsconfig.json": {
+    "mtime": 1798236592.2145135,
+    "seen": 1798237099.183174,
+    "ast_hash": "24a0759eda9e1d5b81d5df10ba09b8d3",
+    "semantic_hash": ""
+  },
+  "studio-panel/tsconfig.server.json": {
+    "mtime": 1798236592.216059,
+    "seen": 1798237099.183174,
+    "ast_hash": "fe191a385ef477966a8c099ffc689560",
+    "semantic_hash": ""
+  },
+  "studio-panel/vite.config.ts": {
+    "mtime": 1798236592.2170768,
+    "seen": 1798237099.183174,
+    "ast_hash": "fd69d9a07a6c70a3da178034ddf5eb00",
+    "semantic_hash": ""
+  },
+  "STUDIO_CONSTITUTION.md": {
+    "mtime": 1798237727.309968,
+    "seen": 1798237887.3754432,
+    "ast_hash": "13b6254967af1021acf5c618d4c15e64",
+    "semantic_hash": ""
+  },
+  "studio-panel/index.html": {
+    "mtime": 1798236592.1857195,
+    "seen": 1798237099.183174,
+    "ast_hash": "aceb8d4fcad809ed7ff835228f079c51",
+    "semantic_hash": ""
+  },
+  "studio-panel/package-lock.json": {
+    "mtime": 1798236775.4413893,
+    "seen": 1798237099.183174,
+    "ast_hash": "e9bead46cdb9717107e10854ff534e73",
     "semantic_hash": ""
   }
 }

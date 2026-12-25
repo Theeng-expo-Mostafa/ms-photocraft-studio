@@ -21,7 +21,8 @@
 |---|---|
 | `PhotoCraft-Mobde3.exe` | Main GUI binary (`0.24.6`, compiled Mobde3 panel + `photocraft-control-v1` server) |
 | `portable.txt` | Empty marker activating Portable Mode → redirects settings/logs to `PhotoCraftData/` |
-| `launch-photocraft-mcp.bat` | Generates `PhotoCraftData/control.token` once (owner ACL), locks `PhotoCraftData/.env.local` ACL if present, sets `CRAFT_FONT_STORE`, automation roots, `PHOTOCRAFT_MOBDE3_MODELS`, and `PHOTOCRAFT_MOBDE3_HELPER` (`custom/mobde3_custom_helper.py`; pass `--vanilla` for original helper) |
+| `launch-photocraft-mcp.bat` | Auto-detects `MS-PhotoCraft.exe` else `PhotoCraft-Mobde3.exe` (`--ms`, `--mobde3`, `--vanilla`, `--no-panel`), generates `PhotoCraftData/control.token` once (owner ACL), sets `CRAFT_FONT_STORE` + `E:` roots, launches `--control 7878`, and starts `studio-panel` silently on port `8080` (duplicate check + log to `PhotoCraftData/logs/studio-panel.log`) |
+| `launch-studio-silent.vbs` | Windowless `wscript.exe` wrapper invoking `launch-photocraft-mcp.bat` with zero black CMD window (targeted by Desktop shortcut `MS PhotoCraft Studio.lnk`) |
 | `PhotoCraftData/` | Portable state (`config.toml`, `window.json`, `control.token` [ACL restricted, secret], optional `.env.local` [ACL restricted, secret], `logs/`, `Presets/`) |
 | `custom/` | `mobde3_custom_helper.py` (multi-provider router: `higgsfield`/`n8n`/`gemini`/`comfyui`, `pexels`/`unsplash`/`local_assets`, ONNX auto-fallback) + `mobde3_providers.json` (zero secrets) |
 | `assets_library/` | Local offline stock photos/icons library searched by `custom/mobde3_custom_helper.py` |
@@ -77,12 +78,15 @@
 - **`photocraft-cli` headless protocol:** Uses `serve --no-gpu --automation-read-root <ROOT> --automation-write-root <ROOT>` (JSON-lines on stdio without control token). `ControlClient._call_headless()` updated accordingly.
 - **`photocraft-web-0.24.6.zip` quirk:** `app/photocraft-web.js` imports `./snippets/eframe-d31a8450ea12dfc1/inline0.js` relative to `/app/`, while `snippets/` sits at web root. Both `scripts/serve-web.py` and `studio-panel/server/index.ts` map `/app/snippets/` -> `<web_root>/snippets/` cleanly.
 - **Control port (`photocraft-control-v1`):** `127.0.0.1:7878`, 64-hex token file auth (`PhotoCraftData/control.token`), `1,065` commands via `engine.commands`, execution via `engine.execute`.
+- **Desktop shortcut (single allowed file on `C:`):** `C:\Users\windows10\Desktop\MS PhotoCraft Studio.lnk` → `wscript.exe "E:\Programs\PhotoCraft-Mobde3\launch-studio-silent.vbs"` (icon: `PhotoCraft-Mobde3.exe,0`).
+- **Auto-Sync & Push Law:** Pull `origin/main` before every session; after any local edit/record, run secret audit → `git commit` → `git push origin main` immediately (see `STUDIO_CONSTITUTION.md` §6).
+- **DirectML Guard:** `requirements-studio.txt` gates CPU `onnxruntime>=1.18.0; sys_platform != "win32"` so Windows Portable keeps `onnxruntime-directml 1.24.4`.
 - **Zero writes to `C:`:** `%APPDATA%\PhotoCraft`, `%LOCALAPPDATA%\PhotoCraft`, `%USERPROFILE%\.photocraft` all `False`.
 
 ---
 
 ## 5. Pending / Next Optional Steps
 
-- Pull on Windows Portable via `git pull origin main`, build `studio-panel/`, and launch via `launch-photocraft-mcp.bat --panel`.
 - Optional: upgrade `MOBDE3_BG_MODEL` to `RMBG-2.0` or `BiRefNet` ONNX for higher hair/edge cutout fidelity.
 - Optional: configure free/local API keys or start `opencode.exe` server (`http://127.0.0.1:4096`) for external LLM chat inside `studio-panel/`.
+- Optional: drop a GitHub Actions-built `MS-PhotoCraft.exe` into `E:\Programs\PhotoCraft-Mobde3\`; the Desktop icon auto-detects and launches it immediately.

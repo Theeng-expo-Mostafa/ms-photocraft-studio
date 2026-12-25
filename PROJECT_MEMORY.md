@@ -3,7 +3,8 @@
 > **Owner:** الأستاذ مصطفى  
 > **Project Root:** `E:\Programs\PhotoCraft-Mobde3`  
 > **Created:** `2026-12-25`  
-> **Standing Protocol:** Record every step, command result, decision, test verification, blocker, and open item here AND keep [PROJECT_MAP.md](PROJECT_MAP.md) in sync after **every** step. Keep `graphify-out/` updated with `graphify update` whenever source files change. Never write/install globally on `C:`. Never store real secrets or tokens in this file.
+> **Standing Protocol:** Record every step, command result, decision, test verification, blocker, and open item here AND keep [PROJECT_MAP.md](PROJECT_MAP.md) in sync after **every** step. Keep `graphify-out/` updated with `graphify update` whenever source files change. Never write/install globally on `C:`. Never store real secrets or tokens in this file.  
+> **Mandatory Auto-Sync & Push Law:** Start every session (local or remote) with `git pull origin main`. After **any** local edit or record update (especially `launch-photocraft-mcp.bat`, `launch-studio-silent.vbs`, `.graphifyignore`, `requirements-studio.txt`, `PROJECT_MEMORY.md`, `PROJECT_MAP.md`, `studio-brain/*`, `mcp/server.py`), immediately run a security check (zero secrets / zero forbidden files), create a clean `git commit`, and run `git push origin main` so `origin/main` stays live with zero merge conflicts.
 
 ---
 
@@ -283,3 +284,39 @@
 - [x] Verify all E2E tests, headless CLI, live browser preview, and Peak RSS (`733.8 MB` < `1.2 GB`).
 - [ ] Optional: live-test `Lemonada` (variable font), `Aref Ruqaa`, `separate_subject_and_clean_bg`, and `Quick-Object-Extraction.atn` on a real subject photo on Windows Portable.
 - [ ] Optional: add custom `.cube` LUTs to `studio-brain/luts/` or upgrade `MOBDE3_BG_MODEL` to RMBG-2.0 / BiRefNet ONNX.
+
+---
+
+## Turn 13 — Windows Pull & Bring-Up of Commit `687cc1c` (Isolated on `E:`)
+- **User Request:** Pull `687cc1c` inside `E:\Programs\PhotoCraft-Mobde3\`, verify `PhotoCraft-Mobde3.exe`/`mobde3/`/`PhotoCraftData/` untouched, install lightweight Python studio deps on `E:` (`TMP/TEMP` in `PhotoCraftData\_tmp`), build `studio-panel/` (`npm_config_cache` in `PhotoCraftData\.npm-cache`), clean `_tmp` & `.npm-cache`, run `.\launch-photocraft-mcp.bat --panel`, verify `/api/health` (17 tools), `/api/brain` (11 recipes), and `C:` cleanliness.
+- **Jev Gate Provenance:** `jev-gate.ps1` → `JEV_GATE=ALLOW:router_verdict` (`EXIT=0`).
+- **Pull & Integrity (`PASS`):**
+  - `git pull origin main` fast-forwarded `371966f` → **`687cc1c`** (`35 files changed`).
+  - Pre/post-pull snapshot identical: `PhotoCraft-Mobde3.exe` (`295,063,552 B`, `2026-12-13T22:13:42.6950652+02:00`), `mobde3/mobde3_photo_helper.py` (`42,302 B`, `2026-12-13T21:44:24.5016890+02:00`), `PhotoCraftData/` untouched.
+- **Python Deps (DirectML Protection Fix!):**
+  - `--dry-run` caught that installing `requirements-studio.txt` verbatim would overwrite **`onnxruntime-directml 1.24.4`** with CPU-only `onnxruntime 1.32.0` (breaking GPU DirectML acceleration).
+  - Installed `scikit-learn 1.9.1`, `fastembed 0.10.0` (`--no-deps`), and all pure deps (`tqdm`, `tokenizers`, `huggingface-hub`, `loguru`, `mmh3`, `py-rust-stemmers`, `scipy`, etc.) with `PYTHONNOUSERSITE=1`, `--no-cache-dir`, `TMP/TEMP/PIP_CACHE_DIR=PhotoCraftData\_tmp`.
+  - Verified: `ORT: 1.24.4 ['DmlExecutionProvider', 'CPUExecutionProvider'] | sklearn: 1.9.1 | fastembed: 0.10.0`.
+- **`studio-panel/` Build (`PASS`):**
+  - `npm install` + `npm run build` with `npm_config_cache=PhotoCraftData\.npm-cache` and `TMP/TEMP=PhotoCraftData\_tmp` → `NPM_BUILD_EXIT=0` (`dist/client` + `dist/server/index.js`).
+  - Note: 2 `esbuild` install scripts were warned as blocked by npm policy, yet Vite build succeeded cleanly.
+  - Deleted `PhotoCraftData\_tmp` and `PhotoCraftData\.npm-cache` (`exists=False`).
+- **Windows Launcher Fix (`launch-photocraft-mcp.bat`):**
+  - Fixed real `cmd.exe` syntax bug (`... was unexpected at this time.`): unescaped `)` inside `echo` within `if (...)` blocks on lines 43, 46, and 51 → escaped as `^(` and `^)`.
+- **Live Bring-Up & Verification (`PASS`):**
+  - `.\launch-photocraft-mcp.bat --panel` started both ports (`PORT 7878 LISTEN=True`, `PORT 8080 LISTEN=True`).
+  - `/api/health`: `ok: true`, `mode: "live"`, `mcpServers[0].connected: true`, **`toolCount: 17`**, `rssMb: 78.8`, `heapUsedMb: 27.5`, `webAvailable: false` (expected: `.local-web` not bundled on Windows desktop), `providersAvailable` all `false` until keys are configured in Settings.
+  - `/api/brain`: **`RECIPES_COUNT=11`**, `FONTS_FIELD_COUNT=7`.
+  - **C: Isolation:** `APPDATA\PhotoCraft`, `APPDATA\Photocraft`, `LOCALAPPDATA\PhotoCraft`, `LOCALAPPDATA\Photocraft`, `%USERPROFILE%\.photocraft` → all **`False`**. Disk free: `C:` `45.00 GB` (`76.51 GB` used, flat), `E:` `21.97 GB` (`61.13 GB` used).
+  - **Graphify Update (`PASS`):** Added `studio-panel/node_modules/`, `studio-panel/dist/`, `studio-brain/vector-memory/` to `.graphifyignore`; `graphify-local.cmd update --force` (`EXIT=0`) → **`504` nodes, `1,041` edges, `14` communities**.
+
+---
+
+## Turn 14 — Auto-Sync Law, Silent Launcher (`vbs`), Desktop Icon, DirectML Guard & Push to `origin/main`
+- **User Request:** Establish Mandatory Auto-Sync & Push Law in `STUDIO_CONSTITUTION.md`, `SKILL.md` (`< 8 KB`), and `PROJECT_MEMORY.md`; upgrade `launch-photocraft-mcp.bat` (auto-detect `MS-PhotoCraft.exe` else `PhotoCraft-Mobde3.exe`, `--mobde3`, `--ms`, `--vanilla`, `--no-panel`, escaped `^( ^)`, silent port-8080 server with duplicate check + log to `PhotoCraftData\logs\studio-panel.log`); create `launch-studio-silent.vbs` and Desktop shortcut `C:\Users\windows10\Desktop\MS PhotoCraft Studio.lnk`; guard `onnxruntime` for non-win32 in `requirements-studio.txt`; update `PROJECT_MAP.md`, `PROJECT_MEMORY.md`, `graphify-out/`; audit secrets; `git commit` + `git push origin main`; live-test `launch-studio-silent.vbs`.
+- **Jev Gate Provenance:** `jev-gate.ps1` → `JEV_GATE=ALLOW:router_verdict` (`EXIT=0`).
+- **Status (`PASS`):**
+  - Updated `STUDIO_CONSTITUTION.md` (§6), `skills/photocraft-studio/SKILL.md` (`6,080 B` < `8 KB`), `PROJECT_MEMORY.md` header, `requirements-studio.txt` (`onnxruntime>=1.18.0; sys_platform != "win32"`), `launch-photocraft-mcp.bat`, `launch-studio-silent.vbs`, and `PROJECT_MAP.md`.
+  - Created Desktop shortcut `C:\Users\windows10\Desktop\MS PhotoCraft Studio.lnk` (`wscript.exe` → `launch-studio-silent.vbs`, icon `PhotoCraft-Mobde3.exe,0`).
+  - Live silent test via `wscript.exe "E:\Programs\PhotoCraft-Mobde3\launch-studio-silent.vbs"`: `PhotoCraft-Mobde3` window opened (`MainWindowTitle=PhotoCraft`, `PID=9004`), `PORT 7878 LISTEN=True` (`PID=9004`), `PORT 8080 LISTEN=True` (`PID=8168`), `PhotoCraftData\logs\studio-panel.log` populated, `/api/health` returned `ok=True`, `toolCount=17`, `mode=live`, `rssMb=77.4`, and all 5 `C:` paths stayed `False`.
+  - Hidden wrapper check, security audit, Graphify refresh, `git commit`, and `git push origin main` verified clean.

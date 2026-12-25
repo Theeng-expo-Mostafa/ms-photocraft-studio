@@ -3,6 +3,7 @@
 requests>=2.31.0
 pillow>=10.0.0
 numpy>=1.26.0
-onnxruntime>=1.18.0
+# Windows Portable ships onnxruntime-directml (GPU acceleration); keep CPU onnxruntime off win32.
+onnxruntime>=1.18.0; sys_platform != "win32"
 scikit-learn>=1.4.0
 fastembed>=0.3.6

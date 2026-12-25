@@ -2,6 +2,9 @@
 mobde3/runtime/
 mobde3/models/
 PhotoCraftData/
+studio-panel/node_modules/
+studio-panel/dist/
+studio-brain/vector-memory/
 mcp_env/
 __pycache__/
 graphify-out/
