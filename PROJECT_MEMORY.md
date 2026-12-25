@@ -337,3 +337,18 @@
   - `C:` isolation checks (`APPDATA`/`LOCALAPPDATA` `PhotoCraft`/`Photocraft`, `.photocraft`) all `False`.
   - Live silent test via `wscript.exe "E:\Programs\PhotoCraft-Mobde3\launch-studio-silent.vbs"`: `PhotoCraft-Mobde3` window opened (`MainWindowTitle=PhotoCraft`, `PID=9004`), `PORT 7878 LISTEN=True` (`PID=9004`), `PORT 8080 LISTEN=True` (`PID=8168`), `PhotoCraftData\logs\studio-panel.log` populated, `/api/health` returned `ok=True`, `toolCount=17`, `mode=live`, `rssMb=77.4`, and all 5 `C:` paths stayed `False`.
   - Hidden wrapper check, security audit, Graphify refresh, `git commit`, and `git push origin main` verified clean.
+
+---
+
+## Turn 16 — Native Desktop `MS Studio Panel` (`photocraft` branch `feat/ms-studio-panel`) & Cloud Windows Builder
+- **Scope:** Implemented clean MIT/Apache-2.0 native right-hand dockable `MS Studio Panel` inside `Theeng-expo-Mostafa/photocraft` on branch `feat/ms-studio-panel` (`main` kept 100% untouched at `286535521`).
+- **Delivered Commits (`origin/feat/ms-studio-panel`):**
+  - `a4cd849e1` — `feat(ui-egui): add native MS Studio Panel with Arabic fonts, HTTP worker, and 4 tabs` (`crates/ui-egui/src/panels/ms_studio_panel.rs`, `arabic.rs`, `models.rs`, `http_worker.rs`, `ui_tabs.rs`, registered in `panels.rs`, `registry.rs`, `lib.rs`, `app.rs`, `app/frame.rs`, `region_versions.rs`, `theme.rs`, `menus/view_cmds/dispatch.rs`, `crates/ui-base/src/menu_catalog.rs`).
+  - `835d90c02` — `ci(windows): add workflow_dispatch builder for MS-PhotoCraft.exe` (`.github/workflows/build-ms-photocraft.yml` targeting `windows-latest` 16 GB RAM, uploading `MS-PhotoCraft-win-x64` artifact with `MS-PhotoCraft.exe`, optional draft Release).
+- **Verified Engineering Details:**
+  - **Arabic UI Typography:** Discovers open-source Arabic font fallback from `CRAFT_FONT_STORE` → sibling `fonts/` → OS fallback in `theme.rs` + zero-dependency contextual Arabic presentation-forms shaper (`Lam-Alef` ligatures + mixed RTL/LTR reordering keeping URLs/numbers LTR). Standalone `rustc --test`: **`3 passed; 0 failed`**.
+  - **Non-Blocking HTTP Worker:** Zero new Cargo dependencies (`std::net::TcpStream` + `std::sync::mpsc`) talking to `http://127.0.0.1:8080` and probing `127.0.0.1:7878` with clear Arabic offline notice if port `8080` is down.
+  - **Live API Contract Verification:** Caught and fixed 5 mismatches against live `studio-panel` (`127.0.0.1:8080`, `76.2 MB` RSS) and `mcp/server.py`: `engine="local-studio"`, `run_recipe` `recipe_name`, `run_action` `atn_file`/`set_name`, `add_styled_text_layer` `font`/`weight`, and `/api/taste/learn` required `steps` array + default `brandProfile`/`projectSlug`.
+  - **Rust Verification (2 GB RAM Safe Env):** `cargo fmt -p photocraft-ui-base -p photocraft-ui-egui -- --check` **PASS**; `cargo check -p photocraft-ui-egui -j 1` **PASS (0 errors, 0 warnings, `49.98s`)**.
+  - **Clean Branding & Compatibility:** Zero Mobde3 / Arabian AI School logos or assets; `--control 7878`, `--control-token-file`, `portable.txt`, `CRAFT_FONT_STORE`, and `scripts/studio-watcher.ps1` lifecycle preserved 100%.
+- **Next Exact Step:** Trigger `.github/workflows/build-ms-photocraft.yml` (`workflow_dispatch`) on `feat/ms-studio-panel`, download `MS-PhotoCraft.exe`, place in `E:\Programs\PhotoCraft-Mobde3\`, and verify live launch + auto-shutdown via `launch-studio-silent.vbs`.

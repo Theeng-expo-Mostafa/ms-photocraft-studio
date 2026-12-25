@@ -89,6 +89,6 @@
 
 ## 5. Pending / Next Optional Steps
 
+- **Ready to build on GitHub Actions:** Trigger `.github/workflows/build-ms-photocraft.yml` (`workflow_dispatch`) on `Theeng-expo-Mostafa/photocraft` branch `feat/ms-studio-panel` (commits `a4cd849e1`, `835d90c02`) to download `MS-PhotoCraft.exe` and place it in `E:\Programs\PhotoCraft-Mobde3\`; the Desktop icon auto-detects and launches it with the native right-hand Arabic `MS Studio Panel` + `--control 7878` + port `8080`.
 - Optional: upgrade `MOBDE3_BG_MODEL` to `RMBG-2.0` or `BiRefNet` ONNX for higher hair/edge cutout fidelity.
-- Optional: configure free/local API keys or start `opencode.exe` server (`http://127.0.0.1:4096`) for external LLM chat inside `studio-panel/`.
-- Optional: drop a GitHub Actions-built `MS-PhotoCraft.exe` into `E:\Programs\PhotoCraft-Mobde3\`; the Desktop icon auto-detects and launches it immediately.
+- Optional: configure free/local API keys or start `opencode.exe` server (`http://127.0.0.1:4096`) for external LLM chat inside `studio-panel/` and the native panel.

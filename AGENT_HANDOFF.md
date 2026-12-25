@@ -4,12 +4,22 @@
 
 ## 1. Repository & Fork Topology
 - **Active studio repo (read/write):** `https://github.com/Theeng-expo-Mostafa/ms-photocraft-studio` (`main`)
-  - Latest prior commit before this handoff: `c6fb915` (`feat(windows): add auto-sync law, silent VBS launcher, app auto-detect, and DirectML guard`)
-  - Current milestone: hidden auto-shutdown watcher (`scripts/studio-watcher.ps1`) + `AGENT_HANDOFF.md`
-- **Rust core fork reference (read-only unless CI build requested):** `https://github.com/theeng-expo-mostafa/photocraft`
-  - Builds Windows `.exe` / Linux binaries via `.github/workflows/build-rust-release.yml` (`workflow_dispatch`, 16 GB RAM GitHub runners). Never compile Rust locally on 2 GB RAM remotes.
+  - Latest prior commit before this handoff: `f6f4b23` (`feat(windows): add scoped auto-shutdown watcher and AGENT_HANDOFF.md`)
+  - Current milestone: record native desktop `MS Studio Panel` (`photocraft` branch `feat/ms-studio-panel` @ `835d90c02`) and cloud Windows build workflow
+- **Rust core fork (`theeng-expo-mostafa/photocraft`):** `https://github.com/Theeng-expo-Mostafa/photocraft`
+  - `main`: **untouched** (`286535521`, kept clean for upstream Sync fork)
+  - Active feature branch: **`feat/ms-studio-panel`** (latest commit **`835d90c02`**, panel commit **`a4cd849e1`**)
+  - Builds Windows `MS-PhotoCraft.exe` via `.github/workflows/build-ms-photocraft.yml` (`workflow_dispatch`, `windows-latest` 16 GB RAM runner). Never run `cargo build --release -p photocraft` locally on 2 GB RAM remotes.
 
 ## 2. Verified Current State (`0.24.6`)
+- **Native Desktop Panel (`feat/ms-studio-panel` @ `835d90c02`):**
+  - Clean MIT/Apache-2.0 right-hand dockable `MS Studio Panel` (`crates/ui-egui/src/panels/ms_studio_panel.rs` + `arabic.rs`, `models.rs`, `http_worker.rs`, `ui_tabs.rs`).
+  - Zero Mobde3 / Arabian AI School logos or assets.
+  - Open-source Arabic UI font fallback (`CRAFT_FONT_STORE` -> sibling `fonts/` -> OS fallback) + contextual Arabic shaping (Lam-Alef ligatures + RTL/LTR mixed line reordering; `3/3` unit tests passed).
+  - Non-blocking `std::net::TcpStream` + `std::sync::mpsc` HTTP worker wired to `http://127.0.0.1:8080` (verified live schemas: `local-studio`, `recipe_name`, `atn_file`/`set_name`, `font`/`weight`, `/api/taste/learn` `steps`).
+  - 4 Arabic tabs: Chat & Agent (`DESIGN.md`, Reference forensics, Save Taste), Tools & Recipes (dynamic `/api/brain`), Palettes & Fonts (`60/30/10` + Arabic fonts), Settings & Connection (`8080`/`7878` probes + SDK presets).
+  - Keeps `--control 7878`, `--control-token-file`, `portable.txt`, `CRAFT_FONT_STORE`, and `scripts/studio-watcher.ps1` lifecycle intact.
+  - Verified: `cargo fmt --check` PASS, `cargo check -p photocraft-ui-egui -j 1` PASS (0 errors, 0 warnings in `49.98s`).
 - **MCP Server (`mcp/server.py`, `v1.2.0`) — 17 Tools / 29 Protocol Methods:**
   1. `get_state`
   2. `get_preview`
@@ -48,9 +58,7 @@
 - Never commit `PhotoCraftData/`, `mobde3/`, `PhotoCraft-Mobde3.exe`, `.env*`, `*.token`, or secrets.
 
 ## 4. Next Exact Step
-1. Pull latest `origin/main` and call `studio_preflight(task="<next task>")`.
-2. Run a real-photo visual acceptance test of `separate_subject_and_clean_bg` (and optionally `Quick-Object-Extraction.atn`) on Windows Portable using `launch-studio-silent.vbs`, verifying clean Arabic RTL typography and editable `.psd` round-trip.
-3. Optional upgrades:
-   - Drop a GitHub Actions-built `MS-PhotoCraft.exe` from `theeng-expo-mostafa/photocraft` into the project root (launcher auto-detects it).
-   - Set `MOBDE3_BG_MODEL` to an installed `RMBG-2.0` / `BiRefNet` ONNX model for finer hair/edge cutouts.
-   - Add API keys in `studio-panel/` Settings (or start `opencode` on `http://127.0.0.1:4096`) to test external LLM chat presets.
+1. Trigger `.github/workflows/build-ms-photocraft.yml` manually (`workflow_dispatch`) on branch **`feat/ms-studio-panel`** in `Theeng-expo-Mostafa/photocraft` on GitHub Actions.
+2. Download the `MS-PhotoCraft-win-x64` artifact, extract **`MS-PhotoCraft.exe`**, and drop it into `E:\Programs\PhotoCraft-Mobde3\`.
+3. Launch `launch-studio-silent.vbs` (auto-detects `MS-PhotoCraft.exe`, starts port `8080` + `--control 7878`), verify the right-hand Arabic `MS Studio Panel` renders connected Arabic glyphs and controls live recipes/chat/palettes alongside external MCP agents, and verify clean auto-shutdown when closing `MS-PhotoCraft.exe`.
+4. Optional follow-ups: run a real-photo visual test of `separate_subject_and_clean_bg`, upgrade `MOBDE3_BG_MODEL` to `RMBG-2.0`/`BiRefNet`, or add API keys / local `opencode` (`http://127.0.0.1:4096`) in Settings.
