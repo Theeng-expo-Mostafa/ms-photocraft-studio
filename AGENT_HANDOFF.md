@@ -42,6 +42,7 @@
 
 ## 3. Mandatory Laws (Pointer)
 - Read `STUDIO_CONSTITUTION.md` and `skills/photocraft-studio/SKILL.md` (`< 8 KB`).
+- Engineering & Architecture Skills (bundled in `skills/`, `.agents/skills/`, and `.claude/skills/`): apply **`clean-architecture`** (primary law for Studio & Rust crate/module boundaries, SOLID, Humble Objects, DTOs) and **`designing-data-intensive-applications`** (storage, SQLite/vector memory, schema evolution, retries/idempotency).
 - Windows isolation: keep everything on `E:\Programs\PhotoCraft-Mobde3\`; zero writes to `C:` (except Desktop shortcut `MS PhotoCraft Studio.lnk`).
 - DirectML guard: keep `onnxruntime>=1.18.0; sys_platform != "win32"` in `requirements-studio.txt`.
 - Never commit `PhotoCraftData/`, `mobde3/`, `*.exe`, `.env*`, `*.token`, or secrets; never install/import `torch`/`tensorflow`/`jax`.
