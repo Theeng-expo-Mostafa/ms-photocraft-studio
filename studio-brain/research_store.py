@@ -141,7 +141,7 @@ def _recipes_file(brain_dir: Path) -> Path:
 def _default_memory_engine(brain_dir: Path) -> hybrid_memory.HybridMemoryEngine:
     vm_dir = brain_dir / "vector-memory"
     return hybrid_memory.HybridMemoryEngine(
-        db_path=vm_dir / "memory.sqlite3",
+        db_path=vm_dir / "memory.sqlite",
         models_dir=vm_dir / "models",
     )
 
@@ -288,6 +288,8 @@ def promote_record(
                 existing_entry = raw_entry if isinstance(raw_entry, dict) else None
                 existing_doc = recipes_db
 
+            if existing_entry and (existing_entry.get("project") != project or existing_entry.get("id") != rec_id):
+                return {"ok": False, "code": "CONFLICT", "message": "Record ownership mismatch"}
             existing_gen = int(existing_entry.get("generation", 0)) if isinstance(existing_entry, dict) else 0
             requested_gen = payload.get("generation")
             incoming_gen = int(requested_gen) if isinstance(requested_gen, int) and not isinstance(requested_gen, bool) else (existing_gen + 1)

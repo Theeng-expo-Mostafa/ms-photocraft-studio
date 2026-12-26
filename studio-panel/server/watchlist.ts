@@ -148,6 +148,18 @@ export const COMPILED_WATCHLIST_POLICY: Readonly<Record<string, CompiledRepoPoli
  * Exact pinned ATN digests and sizes for watchlist repositories from research.md.
  * Unknown hashes or sizes stay rejected.
  */
+const LICENSE_BLOBS: Readonly<Record<string, string>> = Object.freeze({
+  "adobe/skills": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
+  "higgsfield-ai/skills": "54beb798b4f27237d27c03ba8c85d41d1ff15890",
+  "alisaitteke/photoshop-mcp": "58cb28a2f03a3a7e01badb5e4b2c14e41b3a005a",
+  "francisanderson/photoshop-mcp": "1921e07bb4df486e8d41912b9e85a094b3d99909",
+  "Immersive-Media-Technologies/photoshop-mcp-imt": "d645695673349e3947e8e5ae42332d0ac3164cd7",
+  "mikechambers/adb-mcp": "328cfab36c9252e30d33b5647da42f51ded684d5",
+  "storytold/photocraft": "f433b1a53f5b830a205fd2df78e2b34974656c7b",
+  "sbaril/Photoshop-Scripts": "3860f09fceaf93c07abd8ab4ccb6454400db383b",
+  "bjango/Bjango-Actions": "46064f6f4153c7d69605332634991b8e68d48f63"
+});
+
 export const PINNED_ATN_INVENTORY: Readonly<Record<string, PinnedAtnRecord>> = Object.freeze({
   'bjango/Bjango-Actions:Bjango Actions.atn': Object.freeze({
     bytes: 29960,
@@ -608,7 +620,7 @@ export class GitHubWatchlistReader implements WatchlistReader {
     // Reject absurdly large base64 strings before decoding.
     if (cleanB64.length > Math.ceil((maxBytes * 4) / 3) + 16) return null;
     const bytes = Buffer.from(cleanB64, 'base64');
-    if (bytes.byteLength > maxBytes) return null;
+    if (bytes.toString('base64') !== cleanB64 || bytes.byteLength > maxBytes) return null;
     return bytes;
   }
 
@@ -618,14 +630,15 @@ export class GitHubWatchlistReader implements WatchlistReader {
     deadlineMs: number,
     signal?: AbortSignal,
   ): Promise<{ ok: true } | { ok: false; error: ReturnType<typeof makeResearchError> }> {
-    const licRes = await this.githubGet(`/repos/${repoSpec.repo}/license`, 64 * 1024, deadlineMs, signal);
+    const licRes = await this.githubGet(`/repos/${repoSpec.repo}/license?ref=${commitSha}`, 64 * 1024, deadlineMs, signal);
     if (!licRes.ok) return licRes;
 
     if (licRes.status === 200) {
       const obj = this.parseJsonStrict(licRes.bytes);
       const lic = obj?.license as Record<string, unknown> | undefined;
       const spdx = typeof lic?.spdx_id === 'string' ? lic.spdx_id.trim() : '';
-      if (spdx && repoSpec.allowedSpdx.includes(spdx)) {
+      if (obj?.sha === LICENSE_BLOBS[repoSpec.repo] && spdx &&
+          (repoSpec.allowedSpdx.includes(spdx) || (repoSpec.repo === 'storytold/photocraft' && spdx === 'Apache-2.0'))) {
         return { ok: true };
       }
       if (!repoSpec.licenseFilePath) {
@@ -649,7 +662,8 @@ export class GitHubWatchlistReader implements WatchlistReader {
       }
       const obj = this.parseJsonStrict(fallbackRes.bytes);
       const bytes = obj ? this.decodeGitHubContentBytes(obj, MAX_MD_JSON_BYTES) : null;
-      if (!bytes || bytes.byteLength < 32) {
+      if (!bytes || obj?.type !== 'file' ||
+          crypto.createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex') !== LICENSE_BLOBS[repoSpec.repo]) {
         return { ok: false, error: makeResearchError('DENIED', `Invalid license evidence for ${repoSpec.repo}`, null) };
       }
       return { ok: true };
@@ -727,7 +741,7 @@ export class GitHubWatchlistReader implements WatchlistReader {
         return empty(makeResearchError('UNAVAILABLE', `Failed to fetch git tree for ${repoSpec.repo}`, null));
       }
       const treeJson = this.parseJsonStrict(treeRes.bytes);
-      if (!treeJson || treeJson.truncated === true || !Array.isArray(treeJson.tree)) {
+      if (!treeJson || treeJson.truncated !== false || !Array.isArray(treeJson.tree)) {
         return empty(makeResearchError('UNAVAILABLE', `Git tree for ${repoSpec.repo} was truncated or malformed`, null));
       }
 

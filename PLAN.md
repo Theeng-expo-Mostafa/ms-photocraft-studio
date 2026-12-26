@@ -80,6 +80,11 @@
 
 ## Phase 3 — `002-research-scout-qa-atn` (`@research-scout` + Design QA Tools + Full Open-Source `.atn` Library)
 
+Phase 3 independent Cloud audit on `002-research-scout-qa-atn` completed against `daac146` plus audit fixes. Panel typecheck/build, 39 TypeScript tests and 61 Python tests passed. All 16 action hashes matched (838,476 bytes). See [audit evidence](specs/002-research-scout-qa-atn/checklists/requirements.md).
+
+Phase 4 Windows E2E is next after green CI. On the isolated E: installation, verify shaped RTL and effects (CHK010), live checkpoint save, durable replacement and restore (CHK011), auto transport, fonts, DirectML and helper rollback (CHK018), and combined installed process RSS below 1,200,000,000 bytes (CHK019). Keep both main branches unchanged pending evidence and separate merge approval.
+
+
 - **Repository:** `Theeng-expo-Mostafa/ms-photocraft-studio`
 - **Branch / Spec:** `002-research-scout-qa-atn` -> `specs/002-research-scout-qa-atn/spec.md`
 - **Scope:**

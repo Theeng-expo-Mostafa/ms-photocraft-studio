@@ -273,5 +273,9 @@ def validate_manifest_v1(doc: Any) -> tuple[bool, str]:
         low = entry["file"].lower()
         if low in seen:
             return False, f"manifest duplicate file '{entry['file']}'"
+        if not re.fullmatch(r"[a-z0-9_-]+\.atn", low):
+            return False, "Invalid managed action basename"
         seen.add(low)
+    if not 0 < total_bytes < 900_000 or sum(row["bytes"] for row in files) != total_bytes:
+        return False, "Invalid manifest byte total"
     return True, ""

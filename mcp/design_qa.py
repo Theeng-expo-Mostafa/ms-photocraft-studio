@@ -109,6 +109,7 @@ class SnapshotReceipt:
     sha256: str
     revision: str
     request_id: str = ""
+    layer_fingerprint: str = ""
 
 
 @dataclass
@@ -126,9 +127,9 @@ class EditChainState:
         self.checkpoint_id = receipt.checkpoint_id
         self.checkpoint_revision = receipt.revision
         self.checkpoint_fingerprint = layer_fingerprint
-        self.verified_checkpoints[receipt.checkpoint_id] = (receipt.revision, layer_fingerprint)
-        if engine_mode and not self.engine_mode:
-            self.engine_mode = engine_mode
+        self.verified_checkpoints = {receipt.checkpoint_id: (receipt.revision, layer_fingerprint)}
+        self.applied_edits = 0
+        self.engine_mode = engine_mode
 
     def verify_for_apply(self, checkpoint_id: str, current_revision: str, engine_mode: str = "") -> tuple[bool, str, str]:
         if engine_mode and self.engine_mode and engine_mode != self.engine_mode:
@@ -138,8 +139,7 @@ class EditChainState:
         bound = self.verified_checkpoints.get(checkpoint_id)
         if bound is None:
             return False, "CHECKPOINT_REQUIRED", f"Checkpoint '{checkpoint_id}' is not verified for this document"
-        bound_rev, _ = bound
-        if self.applied_edits == 0 and bound_rev != current_revision:
+        if self.checkpoint_revision != current_revision:
             return False, "CHECKPOINT_REQUIRED", "Document revision changed since checkpoint was saved"
         if engine_mode and not self.engine_mode:
             self.engine_mode = engine_mode
@@ -286,6 +286,11 @@ def compute_safe_region(zone_name: str, canvas_w: int, canvas_h: int) -> tuple[B
 
 def has_arabic(text: str) -> bool:
     return bool(ARABIC_RE.search(text or ""))
+
+
+def chain_fingerprint(renderer: RendererPort, layers: list[LayerInfo]) -> str:
+    shared = getattr(renderer, "base_layers", None)
+    return compute_layer_fingerprint(shared if shared is not None else layers)
 
 
 def compute_layer_fingerprint(layers: list[LayerInfo]) -> str:
@@ -588,7 +593,13 @@ def snap_to_safe_area(
         }
 
     # Apply requires verified checkpoint and consistent engine mode.
+    if engine_mode.startswith("headless"):
+        return make_domain_error("UNSUPPORTED", "Headless apply requires an isolated transaction", None)
     if edit_chain is not None:
+        if not checkpoint_id or snapshot_port is None or snapshot_port.get_verified_checkpoint(checkpoint_id) is None:
+            return make_domain_error("CHECKPOINT_REQUIRED", "Snapshot integrity check failed", "save_checkpoint")
+        if chain_fingerprint(renderer, layers) != edit_chain.checkpoint_fingerprint:
+            return make_domain_error("CHECKPOINT_REQUIRED", "Layer state changed outside this edit chain", "save_checkpoint")
         ok_chk, err_code, err_msg = edit_chain.verify_for_apply(checkpoint_id, revision, engine_mode)
         if not ok_chk:
             return make_domain_error(err_code, err_msg, "save_checkpoint" if err_code == "CHECKPOINT_REQUIRED" else None)
@@ -599,7 +610,7 @@ def snap_to_safe_area(
     if dx != 0 or dy != 0:
         try:
             res = renderer.move_layer(target.layer_id, dx, dy)
-            if not isinstance(res, dict) or res.get("ok") is False:
+            if not isinstance(res, dict) or res.get("ok") is not True:
                 raise RuntimeError(str((res or {}).get("message") or "move_layer failed"))
         except Exception as exc:
             if snapshot_port is not None and checkpoint_id:
@@ -614,6 +625,7 @@ def snap_to_safe_area(
         if edit_chain is not None:
             new_state = renderer.get_document_state()
             edit_chain.record_edit(str(new_state.get("revision") or revision))
+            edit_chain.checkpoint_fingerprint = chain_fingerprint(renderer, renderer.list_layers())
 
     return {
         "ok": True,
@@ -703,7 +715,7 @@ def fit_text_to_box(
     direction = "rtl" if is_ar else (target_layer.direction if target_layer.direction in ("rtl", "ltr") else "ltr")
     language = "ar" if is_ar else (target_layer.language or "en")
 
-    start_px = int(target_layer.font_size) if target_layer.font_size >= min_px else min_px
+    start_px = int(target_layer.font_size)
     if start_px < min_px:
         return make_domain_error("NO_FIT", "Starting font size is smaller than min_px", None)
 
@@ -749,7 +761,13 @@ def fit_text_to_box(
             "applied": False,
         }
 
+    if engine_mode.startswith("headless"):
+        return make_domain_error("UNSUPPORTED", "Headless apply requires an isolated transaction", None)
     if edit_chain is not None:
+        if not checkpoint_id or snapshot_port is None or snapshot_port.get_verified_checkpoint(checkpoint_id) is None:
+            return make_domain_error("CHECKPOINT_REQUIRED", "Snapshot integrity check failed", "save_checkpoint")
+        if chain_fingerprint(renderer, layers) != edit_chain.checkpoint_fingerprint:
+            return make_domain_error("CHECKPOINT_REQUIRED", "Layer state changed outside this edit chain", "save_checkpoint")
         ok_chk, err_code, err_msg = edit_chain.verify_for_apply(checkpoint_id, revision, engine_mode)
         if not ok_chk:
             return make_domain_error(err_code, err_msg, "save_checkpoint" if err_code == "CHECKPOINT_REQUIRED" else None)
@@ -759,7 +777,7 @@ def fit_text_to_box(
 
     try:
         res = renderer.set_text_size(target_layer.layer_id, best_px, direction, language)
-        if not isinstance(res, dict) or res.get("ok") is False:
+        if not isinstance(res, dict) or res.get("ok") is not True:
             raise RuntimeError(str((res or {}).get("message") or "set_text_size failed"))
     except Exception as exc:
         if snapshot_port is not None and checkpoint_id:
@@ -774,6 +792,7 @@ def fit_text_to_box(
     if edit_chain is not None:
         new_state = renderer.get_document_state()
         edit_chain.record_edit(str(new_state.get("revision") or revision))
+        edit_chain.checkpoint_fingerprint = chain_fingerprint(renderer, renderer.list_layers())
 
     return {
         "ok": True,
@@ -865,3 +884,79 @@ def restore_verified_checkpoint(
         edit_chain.applied_edits = 0
         edit_chain.checkpoint_revision = receipt.revision
     return res
+
+
+def guard_action_digest(by_file, by_sha, name_key, digest, in_managed_dir):
+    """Authorize the content identity and reviewed compatibility of a managed action."""
+    row = by_file.get(name_key) if name_key else None
+    if row is None:
+        row = by_sha.get(digest)
+
+    if in_managed_dir and row is None:
+        return make_domain_error(
+            "DENIED",
+            f"Unlisted managed action '{name_key}' is not in actions/MANIFEST.json",
+            "run_action",
+        )
+    if row is None:
+        return None
+
+    expected_sha = str(row.get("sha256", "")).lower()
+    if expected_sha != digest:
+        return make_domain_error(
+            "DENIED",
+            f"Managed action '{row.get('file')}' failed SHA-256 integrity verification",
+            None,
+        )
+    status = str(row.get("status", ""))
+    if status != "verified-load":
+        reason = str(row.get("reason") or f"status={status}")
+        return make_domain_error(
+            "UNSUPPORTED",
+            f"Managed action '{row.get('file')}' cannot be loaded/played ({status}): {reason}",
+            None,
+        )
+    return None
+
+
+def guard_playback(by_file, action_name, set_name, actions_library):
+    """Check managed action aliases before either MCP dispatch path."""
+    blocked_stems: dict[str, dict[str, Any]] = {}
+    for fn, row in by_file.items():
+        if str(row.get("status", "")) != "verified-load":
+            stem = fn.rsplit(".", 1)[0].lower()
+            blocked_stems[stem] = row
+            blocked_stems[stem.replace("-", " ")] = row
+            blocked_stems[fn] = row
+
+    candidate_sets: list[str] = []
+    if set_name:
+        candidate_sets.append(set_name.strip().lower())
+    if isinstance(action_name, str) and action_name.strip():
+        candidate_sets.append(action_name.strip().lower())
+
+    if isinstance(actions_library, dict) and isinstance(actions_library.get("actions"), list):
+        actions_list = actions_library["actions"]
+        if isinstance(action_name, int) and 0 <= action_name < len(actions_list):
+            entry = actions_list[action_name]
+            if isinstance(entry, dict):
+                if entry.get("set"):
+                    candidate_sets.append(str(entry["set"]).strip().lower())
+                if entry.get("name"):
+                    candidate_sets.append(str(entry["name"]).strip().lower())
+        elif isinstance(action_name, str):
+            for entry in actions_list:
+                if isinstance(entry, dict) and str(entry.get("name", "")) == action_name:
+                    if not set_name or str(entry.get("set", "")) == set_name:
+                        if entry.get("set"):
+                            candidate_sets.append(str(entry["set"]).strip().lower())
+
+    for cand in candidate_sets:
+        if cand in blocked_stems:
+            row = blocked_stems[cand]
+            return make_domain_error(
+                "UNSUPPORTED",
+                f"Blocked playback for managed {row.get('status')} action '{row.get('file')}'",
+                None,
+            )
+    return None

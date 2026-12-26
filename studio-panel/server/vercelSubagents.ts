@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import { generateText, type LanguageModel } from 'ai';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
@@ -303,7 +304,7 @@ function loadSafeImageData(imagePathOrB64: string): { base64: string; mimeType: 
 export async function runVisionForensics(
   imagePathOrB64: string,
   instruction = 'Perform 8-axis graphic design reference forensics (Shot, Lens, Subject, Scene, Visual Details, Cinematography/Shadow angle, Text/Typography, Style) plus 60/30/10 anti-copy guidance.',
-): Promise<{ ok: boolean; provider: string; model: string; analysis: string; error?: string }> {
+): Promise<{ ok: boolean; provider: string; model: string; analysis: string; preview_sha256?: string; error?: string }> {
   const candidates = buildVisionCandidates();
   if (candidates.length === 0) {
     return {
@@ -352,6 +353,7 @@ export async function runVisionForensics(
         provider: candidate.provider,
         model: candidate.modelId,
         analysis: result.text.trim(),
+        preview_sha256: crypto.createHash('sha256').update(Buffer.from(image.base64, 'base64')).digest('hex'),
       };
     } catch (err) {
       lastErr = err instanceof Error ? err.message : String(err);
@@ -367,15 +369,27 @@ export async function runVisionForensics(
   };
 }
 
+export function parseReviewVerdict(report: string) {
+  const [status, criteria] = report.trim().split(/\r?\n/);
+  const passed = status?.trim().toUpperCase() === 'PASS';
+  const flags = new Set(criteria?.trim().toUpperCase().split(/\s+/));
+  return {
+    passed,
+    anti_copy_ok: passed && flags.has('ORIGINAL'),
+    brand_ok: passed && flags.has('BRAND'),
+    safe_zone_ok: passed && flags.has('SAFE'),
+  };
+}
+
 export async function runQaReviewer(
   previewPathOrB64: string,
   brief: string,
-): Promise<{ ok: boolean; provider: string; model: string; passed: boolean; report: string; error?: string }> {
+): Promise<{ ok: boolean; provider: string; model: string; passed: boolean; anti_copy_ok?: boolean; brand_ok?: boolean; safe_zone_ok?: boolean; preview_sha256?: string; report: string; error?: string }> {
   const prompt = [
     'Review this graphic design preview critically for production quality.',
     'Check: (1) Arabic RTL readability & safe zones, (2) 60/30/10 palette balance & contrast, (3) visual hierarchy & shadow alignment, (4) clean cutouts/no artifacts.',
     `Design brief: ${brief.slice(0, 600)}`,
-    'Start your response with PASS or NEEDS_REVISION on the first line, then concise actionable bullets.',
+    'Check original assets, brand palette and repositioned layout against the brief. Reply with exactly PASS on line one only if all checks pass, otherwise NEEDS_REVISION. Line two must list only independently verified checks as space-separated tokens ORIGINAL BRAND SAFE. Omit uncertain checks. Follow with actionable bullets.',
   ].join('\n');
 
   const res = await runVisionForensics(previewPathOrB64, prompt);
@@ -389,12 +403,12 @@ export async function runQaReviewer(
       error: res.error,
     };
   }
-  const firstLine = res.analysis.split(/\r?\n/)[0]?.toUpperCase() || '';
   return {
     ok: true,
     provider: res.provider,
     model: res.model,
-    passed: firstLine.includes('PASS') && !firstLine.includes('NEEDS_REVISION'),
+    ...parseReviewVerdict(res.analysis),
+    preview_sha256: res.preview_sha256,
     report: res.analysis,
   };
 }
@@ -448,6 +462,7 @@ export function buildDirectVercelModel(opts: {
 export interface VercelSubagentsServerOptions {
   readonly researchService?: ResearchScoutService;
   readonly jobKey?: string;
+  readonly projectSlug?: string;
 }
 
 /**
@@ -500,6 +515,7 @@ export function createVercelSubagentsMcpServer(options: VercelSubagentsServerOpt
         {
           previewPathOrBase64: z.string().describe('Path inside PHOTOCRAFT_ROOT or base64/data URL of preview PNG'),
           brief: z.string().describe('Design brief or goal to verify against'),
+          candidate_id: z.string().regex(ID_REGEX).optional().describe('Locally adapted watchlist candidate used for this preview'),
         },
         async (args) => {
           const res = await runQaReviewer(args.previewPathOrBase64, args.brief);
@@ -528,6 +544,10 @@ export function createVercelSubagentsMcpServer(options: VercelSubagentsServerOpt
               content: [{ type: 'text', text: JSON.stringify(err) }],
             };
           }
+          if (jobKey && args.project_slug !== options.projectSlug) {
+            const error = makeResearchError('DENIED', 'Research project does not match the active job');
+            return { isError: true, content: [{ type: 'text', text: JSON.stringify(error) }] };
+          }
           const res = await researchService.runScout(args, { jobKey });
           return {
             isError: !res.ok,
@@ -552,6 +572,10 @@ export function createVercelSubagentsMcpServer(options: VercelSubagentsServerOpt
               isError: true,
               content: [{ type: 'text', text: JSON.stringify(err) }],
             };
+          }
+          if (jobKey && args.project_slug !== options.projectSlug) {
+            const error = makeResearchError('DENIED', 'Research project does not match the active job');
+            return { isError: true, content: [{ type: 'text', text: JSON.stringify(error) }] };
           }
           const res = await researchService.runWatchlistSync(args, { jobKey });
           return {

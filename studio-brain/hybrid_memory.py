@@ -431,7 +431,9 @@ class HybridMemoryEngine:
         try:
             meta = json.loads(meta_json or "{}")
         except (TypeError, ValueError):
-            meta = {}
+            return False
+        if not isinstance(meta, dict):
+            return False
         rec_project = str(meta.get("project") or "").strip() if isinstance(meta, dict) else ""
         if not rec_project:
             return True
@@ -660,6 +662,8 @@ class HybridMemoryEngine:
                     "SELECT id, metadata_json FROM memories WHERE key_slug = ?",
                     (slug_val,),
                 ).fetchone()
+                if existing is not None and not self._row_visible_for_project(existing["metadata_json"], proj, False):
+                    raise PermissionError("Cannot replace another project's memory")
                 if existing is not None and (incoming_gen is not None or incoming_hash):
                     try:
                         ex_meta = json.loads(existing["metadata_json"] or "{}")
@@ -909,7 +913,16 @@ class HybridMemoryEngine:
         if not q:
             raise ValueError("query must be non-empty")
         proj = str(project_slug or "").strip()
-        cache_key = (proj, kind_filter, int(top_k), q.lower())
+        # A promotion writer may commit from another process, including via WAL.
+        def stamp(path: Path) -> tuple[int, int]:
+            try:
+                info = path.stat()
+                return info.st_mtime_ns, info.st_size
+            except FileNotFoundError:
+                return 0, 0
+
+        generation = (stamp(self.db_path), stamp(Path(str(self.db_path) + "-wal")))
+        cache_key = (proj, kind_filter, int(top_k), repr((generation, q.lower())))
         bypass_cache = include_all_projects or bool(self.pending_keys(proj if proj else None))
         if bypass_cache:
             with self._metrics_lock:
@@ -1154,27 +1167,25 @@ class HybridMemoryEngine:
             ],
         }
 
-    def delete(self, target: str) -> dict[str, Any]:
+    def delete(self, target: str, project_slug: str = "") -> dict[str, Any]:
         clean = str(target or "").strip()
         if not clean:
             raise ValueError("query_or_entry (id or key_slug) is required for delete")
+
+        def remove(conn):
+            field = "id" if clean.isdigit() else "key_slug"
+            row = conn.execute(f"SELECT id, metadata_json FROM memories WHERE {field} = ?", (clean,)).fetchone()
+            if not row or not self._row_visible_for_project(row["metadata_json"], project_slug, False):
+                return 0
+            conn.execute("DELETE FROM memories WHERE id = ?", (row["id"],))
+            if self._fts_available:
+                conn.execute("DELETE FROM memories_fts WHERE rowid = ?", (row["id"],))
+            return 1
+
         with self._db_lock:
-            conn = self.connect()
-            try:
-                if clean.isdigit():
-                    entry_id = int(clean)
-                    cur = conn.execute("DELETE FROM memories WHERE id = ?", (entry_id,))
-                    if self._fts_available:
-                        conn.execute("DELETE FROM memories_fts WHERE rowid = ?", (entry_id,))
-                else:
-                    row = conn.execute("SELECT id FROM memories WHERE key_slug = ?", (clean,)).fetchone()
-                    cur = conn.execute("DELETE FROM memories WHERE key_slug = ?", (clean,))
-                    if self._fts_available and row:
-                        conn.execute("DELETE FROM memories_fts WHERE rowid = ?", (int(row["id"]),))
-                conn.commit()
-                deleted = int(cur.rowcount)
-            finally:
-                conn.close()
+            deleted = self._execute_write_with_retry(remove)
+        if deleted:
+            self.invalidate_cache()
         return {"ok": True, "action": "delete", "deleted": deleted, "target": clean}
 
     def stats(self) -> dict[str, Any]:

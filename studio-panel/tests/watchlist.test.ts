@@ -208,7 +208,7 @@ describe('Watchlist policy, v1 compatibility & hostile input defenses (T011/T019
       fetchFn: async (input) => {
         const u = String(input);
         if (u.endsWith('/commits/HEAD')) return jsonResp({ sha: COMMIT_A });
-        if (u.endsWith('/license')) return jsonResp({ license: { spdx_id: 'Apache-2.0' } });
+        if (u.includes('/license?ref=')) return jsonResp({ sha: '261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64', license: { spdx_id: 'Apache-2.0' } });
         if (u.includes('/git/trees/')) return jsonResp({ truncated: true, tree: [] });
         throw new Error(`Unexpected URL: ${u}`);
       },
@@ -258,7 +258,7 @@ describe('Watchlist policy, v1 compatibility & hostile input defenses (T011/T019
       fetchFn: async (input) => {
         const u = String(input);
         if (u.endsWith('/commits/HEAD')) return jsonResp({ sha: COMMIT_A });
-        if (u.endsWith('/license')) return jsonResp({ license: { spdx_id: 'Apache-2.0' } });
+        if (u.includes('/license?ref=')) return jsonResp({ sha: '261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64', license: { spdx_id: 'Apache-2.0' } });
         if (u.includes('/git/trees/')) {
           return jsonResp({
             truncated: false,
@@ -297,7 +297,7 @@ describe('Watchlist policy, v1 compatibility & hostile input defenses (T011/T019
       fetchFn: async (input) => {
         const u = String(input);
         if (u.endsWith('/commits/HEAD')) return jsonResp({ sha: COMMIT_A });
-        if (u.endsWith('/license')) return jsonResp({ license: { spdx_id: 'Apache-2.0' } });
+        if (u.includes('/license?ref=')) return jsonResp({ sha: '261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64', license: { spdx_id: 'Apache-2.0' } });
         if (u.includes('/git/trees/')) {
           return jsonResp({
             truncated: false,
@@ -325,8 +325,8 @@ describe('Watchlist policy, v1 compatibility & hostile input defenses (T011/T019
       fetchFn: async (input) => {
         const u = String(input);
         if (u.endsWith('/commits/HEAD')) return jsonResp({ sha: COMMIT_A });
-        if (u.endsWith('/license')) return new Response('not found', { status: 404 });
-        if (u.includes('/contents/Help/License.md')) return makeContentResp('BSD 3-Clause License text '.repeat(5));
+        if (u.includes('/license?ref=')) return new Response('not found', { status: 404 });
+        if (u.includes('/contents/Help/License.md')) return makeContentResp(fs.readFileSync('../studio-brain/actions/licenses/bjango.txt'));
         if (u.includes('/git/trees/')) {
           return jsonResp({
             truncated: false,
@@ -369,7 +369,7 @@ describe('Watchlist policy, v1 compatibility & hostile input defenses (T011/T019
           if (headAttempts === 1) return new Response('server error', { status: 503 });
           return jsonResp({ sha: COMMIT_A });
         }
-        if (u.endsWith('/license')) return jsonResp({ license: { spdx_id: 'Apache-2.0' } });
+        if (u.includes('/license?ref=')) return jsonResp({ sha: '261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64', license: { spdx_id: 'Apache-2.0' } });
         if (u.includes('/git/trees/')) return jsonResp({ truncated: false, tree: [] });
         return new Response('missing', { status: 404 });
       },
@@ -428,7 +428,7 @@ describe('10 syncs deduplication, request_id replay/conflict, cancellation, chan
       fetchFn: async (input) => {
         const u = String(input);
         if (u.endsWith('/commits/HEAD')) return jsonResp({ sha: currentCommit });
-        if (u.endsWith('/license')) return jsonResp({ license: { spdx_id: 'Apache-2.0' } });
+        if (u.includes('/license?ref=')) return jsonResp({ sha: '261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64', license: { spdx_id: 'Apache-2.0' } });
         const md = '# Editorial Layout\nUse clear margins and hierarchy.\n';
         if (u.includes('/git/trees/')) {
           return jsonResp({
@@ -496,7 +496,7 @@ describe('10 syncs deduplication, request_id replay/conflict, cancellation, chan
     const conflict = await svc.runWatchlistSync({
       request_id: 'sync-run-1',
       project_slug: 'proj-a',
-      task: 'Different task',
+      task: 'Different editorial task',
       need: 'editorial-layout',
       repo: 'adobe/skills',
     });
@@ -674,7 +674,7 @@ describe('10 syncs deduplication, request_id replay/conflict, cancellation, chan
       fetchFn: async (input) => {
         const u = String(input);
         if (u.endsWith('/commits/HEAD')) return jsonResp({ sha: COMMIT_A });
-        if (u.endsWith('/license')) return jsonResp({ license: { spdx_id: 'Apache-2.0' } });
+        if (u.includes('/license?ref=')) return jsonResp({ sha: '261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64', license: { spdx_id: 'Apache-2.0' } });
         if (u.includes('/git/trees/')) return jsonResp({ truncated: false, tree: [] });
         return new Response('missing', { status: 404 });
       },
@@ -731,4 +731,22 @@ describe('10 syncs deduplication, request_id replay/conflict, cancellation, chan
 
 after(() => {
   fs.rmSync(tmpRoot, { recursive: true, force: true });
+});
+
+it('requires pinned license evidence even when SPDX is unchanged', async () => {
+  const urls: string[] = [];
+  const reader = new GitHubWatchlistReader({
+    rawConfigText: VALID_CONFIG_JSON,
+    fetchFn: async input => {
+      const url = String(input);
+      urls.push(url);
+      if (url.endsWith('/commits/HEAD')) return jsonResp({ sha: COMMIT_A });
+      return jsonResp({ sha: COMMIT_B, license: { spdx_id: 'Apache-2.0' } });
+    },
+  });
+  const result = await reader.sync({ projectSlug: 'proj-a', need: 'editorial-layout',
+    repo: 'adobe/skills', deadlineMs: performance.now() + 5000 });
+  assert.equal(result.ok, false);
+  assert.equal(urls.length, 2);
+  assert.ok(urls[1].endsWith('/license?ref=' + COMMIT_A));
 });

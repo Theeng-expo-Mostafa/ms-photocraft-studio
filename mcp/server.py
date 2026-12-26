@@ -8,6 +8,7 @@ Pillow/requests from mobde3/runtime. Zero global installs, zero writes to C:.
 from __future__ import annotations
 
 import base64
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -509,7 +510,12 @@ class ControlClient:
                 return self._call_headless(method, params)
         with self._lock:
             last_err: Exception | None = None
-            for attempt in range(2):
+            # A lost reply to a mutation is ambiguous. Only retry known reads.
+            read_only = method in {"engine.commands", "ui.inspect"} or (
+                method == "engine.execute" and (params or {}).get("command") in {
+                    "layer.list", "type.fonts", "type.info", "actions.list", "document.inspect", "session.inspect"
+                })
+            for attempt in range(2 if read_only else 1):
                 try:
                     if self._sock is None:
                         self._connect_and_auth()
@@ -517,7 +523,7 @@ class ControlClient:
                 except (OSError, ConnectionError, json.JSONDecodeError) as exc:
                     last_err = exc
                     self._close()
-                    if attempt == 1:
+                    if not read_only or attempt == 1:
                         break
                     time.sleep(0.2)
             raise RuntimeError(f"Control request failed for '{method}': {last_err}")
@@ -623,6 +629,14 @@ def tool_get_state(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def tool_get_preview(args: dict[str, Any]) -> dict[str, Any]:
+    result = _render_preview(args)
+    if result.get("source") == "composite":
+        with Path(result["path"]).open("rb") as preview:
+            result["sha256"] = hashlib.file_digest(preview, "sha256").hexdigest()
+    return result
+
+
+def _render_preview(args: dict[str, Any]) -> dict[str, Any]:
     mode = str(args.get("mode") or "canvas").lower()
     include_b64 = bool(args.get("include_base64", False))
     raw_out = str(args.get("output_path") or (DATA_DIR / "preview.png"))
@@ -1033,40 +1047,14 @@ def _guard_managed_action_bytes(
     """Enforce manifest integrity and compatibility for managed actions (T035)."""
     by_file, by_sha = _managed_manifest_index(manifest_path)
     if not by_file and not by_sha:
+        if atn_path is not None and _is_inside_actions_dir(atn_path):
+            return design_qa.make_domain_error("DENIED", "Managed action manifest missing", None)
         return None
     digest = hashlib.sha256(raw_bytes).hexdigest().lower()
     in_managed_dir = atn_path is not None and _is_inside_actions_dir(atn_path)
     name_key = atn_path.name.lower() if atn_path is not None else ""
 
-    row = by_file.get(name_key) if name_key else None
-    if row is None:
-        row = by_sha.get(digest)
-
-    if in_managed_dir and row is None:
-        return design_qa.make_domain_error(
-            "DENIED",
-            f"Unlisted managed action '{atn_path.name}' is not in actions/MANIFEST.json",
-            "run_action",
-        )
-    if row is None:
-        return None
-
-    expected_sha = str(row.get("sha256", "")).lower()
-    if expected_sha != digest:
-        return design_qa.make_domain_error(
-            "DENIED",
-            f"Managed action '{row.get('file')}' failed SHA-256 integrity verification",
-            None,
-        )
-    status = str(row.get("status", ""))
-    if status != "verified-load":
-        reason = str(row.get("reason") or f"status={status}")
-        return design_qa.make_domain_error(
-            "UNSUPPORTED",
-            f"Managed action '{row.get('file')}' cannot be loaded/played ({status}): {reason}",
-            None,
-        )
-    return None
+    return design_qa.guard_action_digest(by_file, by_sha, name_key, digest, in_managed_dir)
 
 
 def _guard_managed_action_playback(
@@ -1081,45 +1069,7 @@ def _guard_managed_action_playback(
     if not by_file:
         return None
 
-    blocked_stems: dict[str, dict[str, Any]] = {}
-    for fn, row in by_file.items():
-        if str(row.get("status", "")) != "verified-load":
-            stem = Path(fn).stem.lower()
-            blocked_stems[stem] = row
-            blocked_stems[stem.replace("-", " ")] = row
-            blocked_stems[fn] = row
-
-    candidate_sets: list[str] = []
-    if set_name:
-        candidate_sets.append(set_name.strip().lower())
-    if isinstance(action_name, str) and action_name.strip():
-        candidate_sets.append(action_name.strip().lower())
-
-    if isinstance(actions_library, dict) and isinstance(actions_library.get("actions"), list):
-        actions_list = actions_library["actions"]
-        if isinstance(action_name, int) and 0 <= action_name < len(actions_list):
-            entry = actions_list[action_name]
-            if isinstance(entry, dict):
-                if entry.get("set"):
-                    candidate_sets.append(str(entry["set"]).strip().lower())
-                if entry.get("name"):
-                    candidate_sets.append(str(entry["name"]).strip().lower())
-        elif isinstance(action_name, str):
-            for entry in actions_list:
-                if isinstance(entry, dict) and str(entry.get("name", "")) == action_name:
-                    if not set_name or str(entry.get("set", "")) == set_name:
-                        if entry.get("set"):
-                            candidate_sets.append(str(entry["set"]).strip().lower())
-
-    for cand in candidate_sets:
-        if cand in blocked_stems:
-            row = blocked_stems[cand]
-            return design_qa.make_domain_error(
-                "UNSUPPORTED",
-                f"Blocked playback for managed {row.get('status')} action '{row.get('file')}'",
-                None,
-            )
-    return None
+    return design_qa.guard_playback(by_file, action_name, set_name, actions_library)
 
 
 def tool_photocraft_call(args: dict[str, Any]) -> dict[str, Any]:
@@ -1130,6 +1080,8 @@ def tool_photocraft_call(args: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(params, dict):
         raise ValueError("params must be an object")
 
+    if method == "engine.execute" and params.get("command") in ("actions.load", "actions.play"):
+        return tool_photocraft_call({"method": params["command"], "params": params.get("params")})
     # T035: Guard generic dispatch for actions.load and actions.play on managed corpus entries.
     if method == "actions.load":
         raw_data = params.get("data")
@@ -1155,6 +1107,8 @@ def tool_photocraft_call(args: dict[str, Any]) -> dict[str, Any]:
         err = _guard_managed_action_playback(action_name=act, set_name=s_name, actions_library=avail)
         if err is not None:
             return err
+        if avail is None:
+            return design_qa.make_domain_error("UNAVAILABLE", "Cannot inspect action library", "get_state")
 
     if method in PROTOCOL_METHODS:
         return CLIENT.call_protocol(method, params)
@@ -1232,7 +1186,9 @@ def tool_run_action(args: dict[str, Any]) -> dict[str, Any]:
         load_result = load_resp.get("result")
 
     list_resp = CLIENT.execute("actions.list", {})
-    available = list_resp.get("result") if list_resp.get("ok") else {"error": list_resp.get("error")}
+    if not list_resp.get("ok"):
+        return design_qa.make_domain_error("UNAVAILABLE", "Cannot inspect action library", "get_state")
+    available = list_resp.get("result")
 
     if list_only or not action_name:
         return {
@@ -1310,10 +1266,11 @@ def tool_run_recipe(args: dict[str, Any]) -> dict[str, Any]:
     db = load_recipes()
     recipe = (db.get("recipes") or {}).get(recipe_name)
     if not recipe:
-        available = sorted((db.get("recipes") or {}).keys())
+        available = sorted(name for name, row in (db.get("recipes") or {}).items()
+                           if not row.get("project") or row["project"] == project_slug)
         raise ValueError(f"Recipe '{recipe_name}' not found. Available: {available}")
     recipe_project = str(recipe.get("project") or (recipe.get("provenance") or {}).get("project") or "").strip()
-    if recipe_project and project_slug and recipe_project != project_slug:
+    if recipe_project and recipe_project != project_slug:
         return design_qa.make_domain_error(
             "DENIED",
             f"Recipe '{recipe_name}' is scoped to project '{recipe_project}', not '{project_slug}'",
@@ -1374,11 +1331,16 @@ def tool_save_learned_recipe(args: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(steps, list) or not steps:
         raise ValueError("steps must be a non-empty list")
     project_slug = str(args.get("project_slug") or "").strip()
-    with research_store.writer_lock(BRAIN_DIR):
+    with research_store.writer_lock(BRAIN_DIR / ".research_writer.lock"):
         db = load_recipes()
         db.setdefault("schema_version", 2)
         recipes = db.setdefault("recipes", {})
+        old = recipes.get(name, {})
+        scope = old.get("project") or (old.get("provenance") or {}).get("project")
+        if name.startswith("scout_") or (scope and scope != project_slug):
+            return design_qa.make_domain_error("DENIED", "Cannot overwrite a protected recipe", None)
         rec_obj: dict[str, Any] = {
+            **old,
             "description": str(args.get("description") or ""),
             "notes": str(args.get("notes") or ""),
             "defaults": args.get("defaults") or {},
@@ -1388,7 +1350,7 @@ def tool_save_learned_recipe(args: dict[str, Any]) -> dict[str, Any]:
         if project_slug:
             rec_obj["project"] = project_slug
         recipes[name] = rec_obj
-        atomic_write_json(RECIPES_FILE, db)
+        research_store.atomic_write_json_durable(RECIPES_FILE, db)
         total_recipes = len(recipes)
     memory_indexed = False
     memory_note = ""
@@ -2099,6 +2061,11 @@ def _get_hybrid_memory() -> HybridMemoryEngine:
     global _HYBRID_MEMORY
     if _HYBRID_MEMORY is None or _HYBRID_MEMORY.db_path != VECTOR_MEMORY_DB:
         _HYBRID_MEMORY = HybridMemoryEngine(VECTOR_MEMORY_DB, VECTOR_MODELS_DIR, EMBED_MODEL_NAME, logger=log)
+        if (BRAIN_DIR / ".research_pending.json").exists() or (BRAIN_DIR / "imported_skills").is_dir():
+            result = research_store.reconcile_pending(BRAIN_DIR, _HYBRID_MEMORY)
+            if not result.get("ok"):
+                _HYBRID_MEMORY = None
+                raise RuntimeError("Approved knowledge reconciliation failed")
     return _HYBRID_MEMORY
 
 
@@ -2258,10 +2225,10 @@ def tool_memory_search_and_learn(args: dict[str, Any]) -> dict[str, Any]:
         return res
 
     if action == "list":
-        return mem.list_entries(top_k=top_k, kind_filter=kind_filter)
+        return mem.list_entries(top_k=top_k, kind_filter=kind_filter, project_slug=project_slug)
 
     if action == "delete":
-        return mem.delete(str(raw_q or "").strip())
+        return mem.delete(str(raw_q or "").strip(), project_slug=project_slug)
 
     if action in ("learn", "add", "upsert", "save"):
         if isinstance(raw_q, dict):
@@ -2280,6 +2247,8 @@ def tool_memory_search_and_learn(args: dict[str, Any]) -> dict[str, Any]:
             metadata = args.get("metadata") if isinstance(args.get("metadata"), dict) else {}
             key_slug = str(args.get("key_slug") or "").strip() or None
             vis_sig = args.get("visual_sig") if isinstance(args.get("visual_sig"), dict) else None
+        if metadata.get("project") and metadata["project"] != project_slug:
+            raise PermissionError("Memory project mismatch")
         if project_slug and "project" not in metadata:
             metadata = {**metadata, "project": project_slug}
         res = mem.upsert(
@@ -2552,7 +2521,9 @@ def tool_studio_preflight(args: dict[str, Any]) -> dict[str, Any]:
         if project_slug:
             mem_args["project_slug"] = project_slug
         mem_res = tool_memory_search_and_learn(mem_args)
-        memory_hits = mem_res.get("results") or []
+        if mem_res.get("ok") is False or not isinstance(mem_res.get("results"), list):
+            raise ValueError("Local memory search incomplete")
+        memory_hits = mem_res["results"]
     except Exception as exc:
         memory_warning = str(exc)[:240]
 
@@ -2628,34 +2599,64 @@ _QA_SNAPSHOT_ADAPTER: qa_io.FileSnapshotAdapter | None = None
 
 def _get_snapshot_adapter() -> qa_io.FileSnapshotAdapter:
     global _QA_SNAPSHOT_ADAPTER
-    if _QA_SNAPSHOT_ADAPTER is None or _QA_SNAPSHOT_ADAPTER._projects_dir != PROJECTS_DIR:
+    if _QA_SNAPSHOT_ADAPTER is None or _QA_SNAPSHOT_ADAPTER.projects_dir != PROJECTS_DIR.resolve():
         def _write_copy(dest_path: Path) -> None:
+            if not _resolve_headless_cli():
+                raise NotImplementedError("Checkpoint verification requires the isolated PhotoCraft CLI")
             resp = CLIENT.call_protocol("app.save", {"path": str(dest_path)})
             if not resp.get("ok"):
                 raise RuntimeError(f"Checkpoint copy failed: {resp.get('error')}")
             if not dest_path.is_file() or dest_path.stat().st_size <= 0:
                 raise RuntimeError("Checkpoint copy produced missing or empty file")
 
-        def _restore_copy(src_path: Path) -> dict[str, Any]:
+        def _verify_copy(path: Path, revision: str, fingerprint: str) -> bool:
+            with _isolated_document(path) as inspect:
+                layers = _QA_RENDERER.decode_layers(inspect("layer.list", {}))
+                return (design_qa.compute_layer_fingerprint(layers) == fingerprint
+                        and _QA_RENDERER.get_document_state().get("revision") == revision)
+
+        def _restore_copy(src_path: Path, receipt: design_qa.SnapshotReceipt) -> dict[str, Any]:
             resp = CLIENT.call_protocol("app.open", {"path": str(src_path)})
             if not resp.get("ok"):
                 raise RuntimeError(f"Restore open failed: {resp.get('error')}")
+            if design_qa.compute_layer_fingerprint(_QA_RENDERER.list_layers()) != receipt.layer_fingerprint:
+                raise RuntimeError("Recovered layers differ from the verified checkpoint")
+            tool_get_preview({})
             return {"ok": True, "path": str(src_path), "result": resp.get("result")}
 
         _QA_SNAPSHOT_ADAPTER = qa_io.FileSnapshotAdapter(
             projects_dir=PROJECTS_DIR,
             write_copy_fn=_write_copy,
+            reopen_verify_fn=_verify_copy,
+            writer_guard=lambda: research_store.writer_lock(DATA_DIR / "checkpoints.lock"),
             restore_fn=_restore_copy,
         )
     return _QA_SNAPSHOT_ADAPTER
+
+
+@contextmanager
+def _isolated_document(path: Path):
+    """Use a private CLI session so inspection never modifies the active canvas."""
+    isolated = ControlClient(CONTROL_HOST, CONTROL_PORT)
+    try:
+        opened = isolated._call_headless("doc.open", {"path": str(path)})
+        if not opened.get("ok"):
+            raise RuntimeError("Could not reopen isolated document")
+
+        def execute(command, params):
+            return isolated._call_headless("engine.execute", {"command": command, "params": params})
+
+        yield execute
+    finally:
+        if isolated._session_dir:
+            isolated._session_dir.cleanup()
 
 
 class _ServerRendererAdapter:
     """Humble Object implementing design_qa.RendererPort over the live/headless CLIENT."""
 
     def get_document_state(self) -> dict[str, Any]:
-        sess = CLIENT.call_protocol("session.inspect", {})
-        doc = CLIENT.call_protocol("document.inspect", {})
+        doc = CLIENT.execute("document.inspect", {})
         if not doc.get("ok"):
             return {"has_document": False, "engine": PHOTOCRAFT_MODE}
         res = doc.get("result") or {}
@@ -2666,32 +2667,33 @@ class _ServerRendererAdapter:
         if width <= 0 or height <= 0:
             return {"has_document": False, "engine": PHOTOCRAFT_MODE}
         revision = str(res.get("revision") or res.get("id") or res.get("document_id") or f"{width}x{height}")
-        engine = str((sess.get("result") or {}).get("mode") or PHOTOCRAFT_MODE) if isinstance(sess.get("result"), dict) else PHOTOCRAFT_MODE
+        engine = "headless" if _use_headless() else "live"
         return {
             "has_document": True,
             "width": width,
             "height": height,
             "revision": revision,
-            "engine": engine,
+            "engine_mode": engine,
             "headless_isolated": engine.startswith("headless"),
         }
 
     def list_layers(self) -> list[design_qa.LayerInfo]:
-        resp = CLIENT.execute("layer.list", {})
+        return self.decode_layers(CLIENT.execute("layer.list", {}))
+
+    @staticmethod
+    def decode_layers(resp: dict[str, Any]) -> list[design_qa.LayerInfo]:
         if not resp.get("ok"):
-            return []
+            raise RuntimeError("Layer inspection failed")
         raw_layers = resp.get("result")
         if isinstance(raw_layers, dict):
-            raw_layers = raw_layers.get("layers") or []
+            raw_layers = raw_layers.get("layers")
         if not isinstance(raw_layers, list):
-            return []
+            raise ValueError("Missing layer list")
         layers: list[design_qa.LayerInfo] = []
-        for idx, entry in enumerate(raw_layers):
-            if not isinstance(entry, dict):
-                continue
-            lid = entry.get("id", entry.get("layer_id", idx + 1))
+        for entry in qa_io.flatten_layers(raw_layers):
+            lid = entry.get("id", entry.get("layer_id"))
             if not design_qa.is_valid_layer_id(lid):
-                continue
+                raise ValueError("Missing stable layer ID")
             raw_bounds = entry.get("bounds")
             box = design_qa.parse_box(raw_bounds) if raw_bounds is not None else None
             if box is None and all(k in entry for k in ("x", "y", "width", "height")):
@@ -2721,12 +2723,12 @@ class _ServerRendererAdapter:
         fonts: list[str] = []
         if resp.get("ok"):
             res = resp.get("result")
-            if isinstance(res, dict) and isinstance(res.get("fonts"), list):
-                fonts.extend(str(f) for f in res["fonts"])
+            if isinstance(res, dict):
+                fonts.extend(str(f) for f in (res.get("fonts") or res.get("families") or []))
             elif isinstance(res, list):
                 fonts.extend(str(f) for f in res)
         for fpath in list_local_font_files():
-            stem = Path(fpath).stem
+            stem = Path(fpath["path"]).stem
             if stem not in fonts:
                 fonts.append(stem)
         return fonts
@@ -2738,12 +2740,29 @@ class _ServerRendererAdapter:
         direction: str,
         language: str,
     ) -> design_qa.Box | None:
-        return None
+        if not _resolve_headless_cli() or time.monotonic() >= self.probe_deadline:
+            return None
+        with tempfile.TemporaryDirectory(dir=ROOT, prefix=".fit-") as tmp:
+            document = Path(tmp) / "measure.pcraft"
+            if not CLIENT.call_protocol("app.save", {"path": str(document)}).get("ok"):
+                return None
+            with _isolated_document(document) as execute:
+                style = qa_io.type_style(layer.layer_id, size_px, direction, language, self.px_per_pt)
+                if not execute("type.setStyle", style).get("ok"):
+                    return None
+                info = execute("type.info", {"layer": layer.layer_id})
+                measured = info.get("result") or {}
+                if not info.get("ok") or measured.get("text") != layer.text or measured.get("warnings"):
+                    return None
+                if measured.get("textCut"):
+                    return design_qa.Box(-1, -1, 1, 1)
+                rows = self.decode_layers(execute("layer.list", {}))
+                return next((row.bounds for row in rows if row.layer_id == layer.layer_id), None)
 
     def move_layer(self, layer_id: design_qa.LayerId, dx: int, dy: int) -> dict[str, Any]:
         cmds = {c.get("id") for c in CLIENT.get_commands() if isinstance(c, dict)}
         if "layer.translate" in cmds:
-            return CLIENT.execute("layer.translate", {"layer_id": layer_id, "dx": dx, "dy": dy})
+            return CLIENT.execute("layer.translate", {"layer": layer_id, "dx": dx, "dy": dy})
         return design_qa.make_domain_error("UNSUPPORTED", "Engine does not advertise layer.translate", None)
 
     def set_text_size(
@@ -2754,12 +2773,32 @@ class _ServerRendererAdapter:
         language: str,
     ) -> dict[str, Any]:
         cmds = {c.get("id") for c in CLIENT.get_commands() if isinstance(c, dict)}
-        if "type.set_size" in cmds:
-            return CLIENT.execute(
-                "type.set_size",
-                {"layer_id": layer_id, "size_px": size_px, "direction": direction, "language": language},
-            )
-        return design_qa.make_domain_error("UNSUPPORTED", "Engine does not advertise type.set_size", None)
+        if "type.setStyle" in cmds:
+            return CLIENT.execute("type.setStyle", qa_io.type_style(
+                layer_id, size_px, direction, language, self.px_per_pt))
+        return design_qa.make_domain_error("UNSUPPORTED", "Engine does not advertise type.setStyle", None)
+
+
+class _TextProbe(_ServerRendererAdapter):
+    """Per-request text metadata. Never reuse a previous document's metrics."""
+
+    def __init__(self, layer_id):
+        self.layer_id = layer_id
+        self.probe_deadline = time.monotonic() + 30
+        self.px_per_pt = 1.0
+
+    def list_layers(self):
+        rows = super().list_layers()
+        self.base_layers = list(rows)
+        for idx, row in enumerate(rows):
+            if str(row.layer_id) != str(self.layer_id):
+                continue
+            response = CLIENT.execute("type.info", {"layer": row.layer_id})
+            if not response.get("ok"):
+                raise ValueError("Expected a measurable text layer")
+            self.text_row, self.px_per_pt = qa_io.text_metrics(row, response["result"])
+            rows[idx] = self.text_row
+        return rows
 
 
 _QA_RENDERER = _ServerRendererAdapter()
@@ -2787,7 +2826,7 @@ def tool_snap_to_safe_area(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def tool_fit_text_to_box(args: dict[str, Any]) -> dict[str, Any]:
-    return design_qa.fit_text_to_box(args, _QA_RENDERER, _get_snapshot_adapter(), _QA_EDIT_CHAIN)
+    return design_qa.fit_text_to_box(args, _TextProbe(args.get("layer_id")), _get_snapshot_adapter(), _QA_EDIT_CHAIN)
 
 
 def tool_save_checkpoint(args: dict[str, Any]) -> dict[str, Any]:
@@ -2954,6 +2993,7 @@ TOOLS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
+                "project_slug": {"type": "string", "description": "Active project scope for private records."},
                 "recipe_name": {"type": "string"},
                 "params": {"type": "object", "default": {}},
             },
@@ -2966,6 +3006,7 @@ TOOLS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
+                "project_slug": {"type": "string", "description": "Active project scope for private records."},
                 "name": {"type": "string"},
                 "description": {"type": "string", "default": ""},
                 "notes": {"type": "string", "default": ""},
@@ -3025,6 +3066,7 @@ TOOLS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
+                "project_slug": {"type": "string", "description": "Active project scope for private records."},
                 "action": {
                     "type": "string",
                     "enum": ["search", "learn", "list", "delete", "reindex_recipes", "stats"],
@@ -3266,6 +3308,8 @@ def _sanitize_error_message(raw: Any) -> str:
 def _infer_error_code_and_hint(exc_or_msg: Any, tool_name: str) -> tuple[str, str | None]:
     msg = str(exc_or_msg or "")
     low = msg.lower()
+    if isinstance(exc_or_msg, NotImplementedError):
+        return "UNSUPPORTED", None
     if isinstance(exc_or_msg, FileNotFoundError):
         return "INVALID_INPUT", "open_file" if tool_name == "open_file" else None
     if isinstance(exc_or_msg, ValueError):
@@ -3309,7 +3353,7 @@ def _normalize_failure_payload(
         hint = raw_result.get("suggested_next_tool", default_hint)
         if not isinstance(hint, str) or hint not in HANDLERS:
             hint = None
-        out = dict(raw_result)
+        out = {}
         out["ok"] = False
         out["code"] = code
         out["message"] = msg

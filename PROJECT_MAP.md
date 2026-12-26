@@ -31,7 +31,7 @@
 | `assets_library/` | Local offline stock photos/icons library & safely downloaded asset layers (`insert_asset_layer`) |
 | `projects/` | Per-project isolated design workspaces (`01_Assets_Materials/`, `02_Reference/`, `03_Brand_Logo/`, `04_Exports/`, `DESIGN.md`, `PROJECT_MAP.md`, `PROJECT_MEMORY.md`, `project_state.yaml`, `graphify-out/`) |
 | `fonts/` | Local `CRAFT_FONT_STORE` (recursive): `IBMPlexSansArabic-Regular/Bold.ttf`, `custom/Tajawal-Regular/Bold.ttf`, `custom/Amiri-Regular/Bold.ttf`, `custom/Lalezar-Regular.ttf` |
-| `mcp/server.py` | Core MCP stdio JSON-RPC 2.0 server (`photocraft-mcp`, **22 tools**, `PHOTOCRAFT_MODE=auto\|live\|headless`, optional `requests` import) |
+| `mcp/server.py` | Core MCP stdio JSON-RPC 2.0 server (`photocraft-mcp`, **27 tools**, `PHOTOCRAFT_MODE=auto\|live\|headless`, optional `requests` import) |
 | `mcp/studio_extensions.py` | Extension tools: `search_free_assets`, `insert_asset_layer`, `remove_masked_object`, `match_reference_memory`, `build_carousel_deck` |
 | `mcp/tests/test_studio_tools.py` | Automated Python unit + E2E stdio suite verifying offline hybrid memory, inpaint fallback, asset parsers, 22-tool count, visual signature latency, and RSS |
 | `studio-panel/package.json` | Lean Rust-first backend manifest (`@anthropic-ai/claude-agent-sdk`, `ai` v7, `@ai-sdk/{openai,google,anthropic}`, `@modelcontextprotocol/sdk`, `express` 5, `zod` 4); zero React/Vite/`@opencode-ai/sdk` |
@@ -61,7 +61,9 @@
 
 ---
 
-## 3. MCP Server (`photocraft-mcp`) — 22 Tools
+## 3. MCP Server (`photocraft-mcp`) — 27 Tools
+
+Phase 3 adds `studio_get_instructions`, `detect_overlaps`, `snap_to_safe_area`, `fit_text_to_box` and `save_checkpoint` in the MCP adapter backed by `mcp/design_qa.py` and `mcp/qa_io.py`. The 22 baseline tools follow.
 
 1. `get_state` — Session, dimensions, layers, `CRAFT_FONT_STORE` summary
 2. `get_preview` — Canvas PNG export (`mobde3.export` M3RG → Pillow) or `mode="ui"`
@@ -98,7 +100,8 @@
 
 ---
 
-## 5. Pending Next Steps
+## 5. Audit and next steps
 
-- Complete Windows CI run `51890374536` (`feat/ms-studio-panel-audit-cli`), verify both `MS-PhotoCraft.exe` and `photocraft-cli.exe` in artifact `MS-PhotoCraft-win-x64`.
-- Merge `feat/rust-first-claude-harness` into `ms-photocraft-studio` `main`, deploy to `E:\Programs\PhotoCraft-Mobde3\`, and verify live 5-tab panel + Claude harness + auto-shutdown.
+Phase 3 independent Cloud audit on `002-research-scout-qa-atn` completed against `daac146` plus audit fixes. Panel typecheck/build, 39 TypeScript tests and 61 Python tests passed. All 16 action hashes matched (838,476 bytes). See [audit evidence](specs/002-research-scout-qa-atn/checklists/requirements.md).
+
+Phase 4 Windows E2E is next after green CI. On the isolated E: installation, verify shaped RTL and effects (CHK010), live checkpoint save, durable replacement and restore (CHK011), auto transport, fonts, DirectML and helper rollback (CHK018), and combined installed process RSS below 1,200,000,000 bytes (CHK019). Keep both main branches unchanged pending evidence and separate merge approval.

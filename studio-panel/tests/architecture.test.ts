@@ -32,6 +32,9 @@ describe('TypeScript Clean Architecture boundaries & DAG', () => {
   it('researchScout.ts depends only on researchPolicy and node:crypto (no Express/SDK/fs/fetch)', () => {
     const scoutFile = path.join(SERVER_DIR, 'researchScout.ts');
     const imports = parseImports(scoutFile);
+    for (const dep of parseImports(path.join(SERVER_DIR, 'reviewPolicy.ts'))) {
+      assert.ok(['./researchPolicy.js', './researchScout.js'].includes(dep), dep);
+    }
     for (const imp of imports) {
       assert.ok(
         imp === './researchPolicy.js' || imp === 'node:crypto',

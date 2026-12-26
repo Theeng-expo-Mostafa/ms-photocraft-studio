@@ -3,13 +3,13 @@
 > Read this file first when resuming in a new session or cloud agent. Keep internal files in English; reply to the owner (Mostafa) in Arabic / Egyptian Arabic.
 
 ## 1. Repository & Fork Topology
-- **Active studio repo (read/write):** `https://github.com/Theeng-expo-Mostafa/ms-photocraft-studio` (`feat/rust-first-claude-harness` active work branch; base `main` unchanged until merged)
+- **Active studio repo (read/write):** `https://github.com/Theeng-expo-Mostafa/ms-photocraft-studio` (`002-research-scout-qa-atn` active work branch; base `main` unchanged until merged)
 - **Rust core fork (`theeng-expo-mostafa/photocraft`):** `https://github.com/Theeng-expo-Mostafa/photocraft`
   - `main`: **untouched** (`286535521`, kept clean for upstream Sync fork)
   - Active native panel branch: **`feat/ms-studio-panel-audit-cli`** (`3f7b780c2f`+; CI trigger `d8fc1f3de` running `.github/workflows/build-ms-photocraft.yml` on `windows-latest` 16 GB RAM runner). Never run `cargo build --release -p photocraft` locally on 2 GB RAM remotes.
 - **Automatic Transport:** Defaults to `PHOTOCRAFT_MODE=auto`. Uses live TCP when `127.0.0.1:7878` responds within 250 ms, otherwise uses one-shot CLI (`PHOTOCRAFT_CLI`, `photocraft-cli.exe`, or `.local-bin/bin/photocraft-cli` under `PHOTOCRAFT_ROOT`). Check `studio_preflight.runtime.effective_mode` and `cli_available`.
 
-## 2. Verified Current State (Studio v2 — Rust-First + Hybrid Claude Harness)
+## 2. Historical Phase 2 State (Studio v2 — Rust-First + Hybrid Claude Harness)
 - **Native Desktop Panel (`feat/ms-studio-panel-audit-cli` @ `3f7b780c2f`+):**
   - Clean MIT/Apache-2.0 right-hand dockable 5-tab `MS Studio Panel` (`Chat`, `Assets`, `Recipes`, `Palettes`, `Settings`) in `crates/ui-egui/src/panels/ms_studio_panel/` (`arabic.rs`, `models.rs`, `http_worker.rs`, `ui_tabs.rs`).
   - Zero Mobde3 / Arabian AI School logos or assets; open-source Arabic UI font fallback + contextual RTL shaping; non-blocking `std::net::TcpStream` worker wired to `http://127.0.0.1:8080`.
@@ -47,7 +47,8 @@
 - DirectML guard: keep `onnxruntime>=1.18.0; sys_platform != "win32"` in `requirements-studio.txt`.
 - Never commit `PhotoCraftData/`, `mobde3/`, `*.exe`, `.env*`, `*.token`, or secrets; never install/import `torch`/`tensorflow`/`jax`.
 
-## 4. Next Exact Step
-1. Wait for Windows CI run `51890374536` on `Theeng-expo-Mostafa/photocraft` branch `feat/ms-studio-panel-audit-cli` to finish, and verify both `MS-PhotoCraft.exe` and `photocraft-cli.exe` exist inside artifact `MS-PhotoCraft-win-x64`.
-2. Review, commit, and merge `feat/rust-first-claude-harness` into `ms-photocraft-studio` `main`.
-3. On Windows Portable: pull `main`, run `cd studio-panel && npm install && npm run build`, extract `MS-PhotoCraft.exe` + `photocraft-cli.exe` into `E:\Programs\PhotoCraft-Mobde3\`, launch `launch-studio-silent.vbs`, verify all 5 Arabic tabs + Claude harness settings + clean auto-shutdown.
+## 4. Current handoff
+
+Phase 3 independent Cloud audit on `002-research-scout-qa-atn` completed against `daac146` plus audit fixes. Panel typecheck/build, 39 TypeScript tests and 61 Python tests passed. All 16 action hashes matched (838,476 bytes). See [audit evidence](specs/002-research-scout-qa-atn/checklists/requirements.md).
+
+Phase 4 Windows E2E is next after green CI. On the isolated E: installation, verify shaped RTL and effects (CHK010), live checkpoint save, durable replacement and restore (CHK011), auto transport, fonts, DirectML and helper rollback (CHK018), and combined installed process RSS below 1,200,000,000 bytes (CHK019). Keep both main branches unchanged pending evidence and separate merge approval.

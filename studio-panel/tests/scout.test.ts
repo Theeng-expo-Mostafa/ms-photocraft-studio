@@ -544,7 +544,7 @@ describe('POST /api/research/scout auth, body cap, rate limit & HTTP status mapp
     const noRes = await fetch(`${baseUrl}/api/research/scout`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${TEST_TOKEN}` },
-      body: JSON.stringify({ ...validBody('r-map-4'), need: 'carousel-grid' }),
+      body: JSON.stringify({ ...validBody('r-map-4'), task: 'Carousel grid', need: 'carousel-grid' }),
     });
     assert.equal(noRes.status, 422);
 
@@ -552,7 +552,7 @@ describe('POST /api/research/scout auth, body cap, rate limit & HTTP status mapp
     const sixth = await fetch(`${baseUrl}/api/research/scout`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${TEST_TOKEN}` },
-      body: JSON.stringify({ ...validBody('r-map-5'), need: 'palette-inspiration' }),
+      body: JSON.stringify({ ...validBody('r-map-5'), task: 'Palette inspiration', need: 'palette-inspiration' }),
     });
     assert.equal(sixth.status, 422);
 
@@ -564,4 +564,43 @@ describe('POST /api/research/scout auth, body cap, rate limit & HTTP status mapp
     assert.equal(seventh.status, 429);
     assert.equal(((await seventh.json()) as { code: string }).code, 'RATE_LIMIT');
   });
+});
+
+it('binds real Python preflight fields to the original task and project', () => {
+  const raw = {
+    ok: true, task: 'layout', project_context: { exists: true, slug: 'demo', project_memory_tail: 'local notes' },
+    capabilities: { mcp_tools: ['fit_text_to_box'], recipes: [], actions: [] }, memory_hits: [],
+  };
+  const snapshot = snapshotFromRawPreflight(raw, 'demo', 'layout', Date.now());
+  assert.equal(snapshot?.capabilities_complete, true);
+  assert.deepEqual(snapshot?.tools, ['fit_text_to_box']);
+  assert.match(snapshot!.project_notes, /local notes/);
+  assert.equal(snapshotFromRawPreflight(raw, 'other', 'layout', Date.now()), null);
+  assert.equal(snapshotFromRawPreflight(raw, 'demo', 'other', Date.now()), null);
+});
+
+it('reauthorizes receipt replay, expires cached results and rejects unrelated tags', async () => {
+  const { clock, advance } = makeClock();
+  let warning = false;
+  let calls = 0;
+  const service = new ResearchScoutService({
+    clock,
+    preflightReader: makePreflightReader((slug, task) =>
+      makeCleanPreflight(slug, task, clock.wallMs(), { memory_warning: warning })),
+    watchlistReader: noopWatchlist,
+    searchPort: { search: async () => {
+      calls++;
+      return { ok: true, hits: [{ link: 'https://www.pinterest.com/pin/123/', title: 'Editorial layout', snippet: 'Editorial negative space' }] };
+    } },
+  });
+  const body = { request_id: 'r1', project_slug: 'demo-campaign', task: 'Editorial layout',
+    need: 'editorial-layout', zone: 'ig_4_5', brand_profile: 'default_dark' };
+  assert.equal((await service.runScout(body)).ok, true);
+  warning = true;
+  assert.equal((await service.runScout(body)).ok, false);
+  warning = false;
+  assert.equal((await service.runScout({ ...body, need: 'text-fit' })).ok, false);
+  advance(61000);
+  assert.equal((await service.runScout(body)).ok, true);
+  assert.equal(calls, 2);
 });

@@ -217,6 +217,17 @@ export function validateTaskAndTag(task: unknown, need: unknown): { ok: true; ta
       null,
     );
   }
+  const terms: Record<TechniqueTag, RegExp> = {
+    'editorial-layout': /editorial|layout|poster|magazine|deck|\u062a\u062e\u0637\u064a\u0637|\u062a\u0635\u0645\u064a\u0645/i,
+    'palette-inspiration': /palette|colou?r|\u0623\u0644\u0648\u0627\u0646|\u0627\u0644\u0648\u0627\u0646/i,
+    'frequency-separation': /frequency|retouch|\u062a\u0631\u062f\u062f|\u062a\u0646\u0642\u064a\u062d/i,
+    'text-fit': /text|headline|typograph|font|\u0646\u0635|\u062e\u0637/i,
+    'object-extraction': /extract|cutout|mask|background|\u0639\u0632\u0644|\u062e\u0644\u0641\u064a\u0629/i,
+    'carousel-grid': /carousel|grid|slides|\u0634\u0628\u0643\u0629|\u0634\u0631\u0627\u0626\u062d/i,
+  };
+  if (!terms[need].test(cleanTask)) {
+    return makeResearchError('INVALID_INPUT', 'Task does not identify the requested technique', null);
+  }
   return { ok: true, task: cleanTask, need };
 }
 
@@ -699,7 +710,7 @@ export function snapshotFromRawPreflight(
   capturedAtMs: number,
 ): PreflightSnapshot | null {
   if (!raw || typeof raw !== 'object') return null;
-  if (raw.ok === false) return null;
+  if (raw.ok !== true || raw.task !== task || !Array.isArray(raw.memory_hits)) return null;
 
   const caps = (raw.capabilities && typeof raw.capabilities === 'object'
     ? raw.capabilities
@@ -712,8 +723,9 @@ export function snapshotFromRawPreflight(
   const actions = Array.isArray(caps.actions)
     ? caps.actions.filter((x): x is string => typeof x === 'string')
     : [];
-  const tools = Array.isArray(caps.tools)
-    ? caps.tools.filter((x): x is string => typeof x === 'string')
+  const registered = caps.mcp_tools ?? caps.tools;
+  const tools = Array.isArray(registered)
+    ? registered.filter((x): x is string => typeof x === 'string')
     : [];
 
   const memHits = Array.isArray(raw.memory_hits) ? raw.memory_hits : [];
@@ -733,21 +745,16 @@ export function snapshotFromRawPreflight(
   const projectCtx = (raw.project_context && typeof raw.project_context === 'object'
     ? raw.project_context
     : null) as Record<string, unknown> | null;
-  const projectExists =
-    typeof projectCtx?.exists === 'boolean'
-      ? projectCtx.exists
-      : Boolean(projectSlug && raw.project_exists !== false);
-
-  const projectNotes =
-    typeof projectCtx?.notes === 'string'
-      ? projectCtx.notes
-      : typeof projectCtx?.design_md === 'string'
-        ? projectCtx.design_md
-        : '';
+  if (!projectCtx || projectCtx.slug !== projectSlug || projectCtx.error) return null;
+  const projectExists = projectCtx.exists === true;
+  const projectNotes = [projectCtx.notes, projectCtx.design_md, projectCtx.project_memory_tail]
+    .filter((v): v is string => typeof v === 'string').join('\n');
 
   const memoryWarning = Boolean(raw.memory_warning) || Boolean(raw.warnings && Array.isArray(raw.warnings) && raw.warnings.length > 0);
   const capabilitiesComplete =
-    caps.complete === true || (tools.length > 0 && Array.isArray(caps.recipes) && Array.isArray(caps.actions));
+    caps.complete !== false && tools.length > 0 &&
+    [registered, caps.recipes, caps.actions].every(list =>
+      Array.isArray(list) && list.every(item => typeof item === 'string' && item.trim()));
 
   return Object.freeze({
     ok: true,

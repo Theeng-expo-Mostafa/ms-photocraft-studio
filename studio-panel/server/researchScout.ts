@@ -110,6 +110,7 @@ interface CacheEntry<T> {
 interface RequestReceipt<T> {
   readonly digest: string;
   readonly response: T;
+  readonly expiresAt: number;
 }
 
 export interface ResearchScoutDeps {
@@ -183,11 +184,19 @@ export class ResearchScoutService {
    * Bind a fresh verified preflight snapshot for a specific job (consumed once at dispatch).
    */
   reservePreflight(jobKey: string, snapshot: PreflightSnapshot): void {
+    while (this.reservedPreflight.size >= 32) {
+      this.reservedPreflight.delete(this.reservedPreflight.keys().next().value!);
+    }
     this.reservedPreflight.set(jobKey, snapshot);
   }
 
   invalidateCaches(): void {
     this.cache.clear();
+    this.requestReceipts.clear();
+  }
+
+  get promotionWriter(): PromotionWriter | undefined {
+    return this.deps.promotionWriter;
   }
 
   getStagedCandidate(candidateId: string): StagedCandidate | null {
@@ -237,12 +246,12 @@ export class ResearchScoutService {
     digest: string,
     response: ScoutSuccess | WatchlistSyncSuccess,
   ): void {
-    while (this.requestReceipts.size >= 256) {
+    while (this.requestReceipts.size >= 32) {
       const oldest = this.requestReceipts.keys().next().value;
       if (!oldest) break;
       this.requestReceipts.delete(oldest);
     }
-    this.requestReceipts.set(key, { digest, response });
+    this.requestReceipts.set(key, { digest, response, expiresAt: this.clock.monotonicMs() + this.cacheTtlMs });
   }
 
   async runScout(
@@ -288,14 +297,6 @@ export class ResearchScoutService {
 
     const receiptKey = `scout:${req.project_slug}:${req.request_id}`;
     const digest = canonicalDigest(req);
-    const existingReceipt = this.requestReceipts.get(receiptKey);
-    if (existingReceipt) {
-      if (existingReceipt.digest !== digest) {
-        return makeResearchError('CONFLICT', 'request_id already used with different payload', null);
-      }
-      return existingReceipt.response as ScoutSuccess;
-    }
-
     const reserved = opts.jobKey ? this.reservedPreflight.get(opts.jobKey) ?? null : null;
     if (opts.jobKey && reserved) {
       this.reservedPreflight.delete(opts.jobKey);
@@ -313,6 +314,7 @@ export class ResearchScoutService {
 
     const cacheKey = canonicalDigest({
       op: 'scout',
+      task: req.task,
       project: req.project_slug,
       need: req.need,
       zone: req.zone,
@@ -320,6 +322,18 @@ export class ResearchScoutService {
       palette: [profile.canvas_background, profile.secondary_text, profile.accent],
       policyVersion: this.policyVersion,
     });
+
+    const existingReceipt = this.requestReceipts.get(receiptKey);
+    if (existingReceipt && existingReceipt.expiresAt > this.clock.monotonicMs()) {
+      if (existingReceipt.digest !== digest) {
+        return makeResearchError('CONFLICT', 'request_id already used with different payload', null);
+      }
+      const previous = existingReceipt.response as ScoutSuccess;
+      const colors = previous.palette;
+      if (colors.primary === profile.canvas_background.toUpperCase() &&
+          colors.secondary === profile.secondary_text.toUpperCase() &&
+          colors.accent === profile.accent.toUpperCase()) return previous;
+    }
 
     const cached = this.getCache(cacheKey);
     if (cached) {
@@ -364,6 +378,10 @@ export class ResearchScoutService {
             return makeResearchError('TIMEOUT', 'Scout request was cancelled', null);
           }
 
+          if (this.clock.monotonicMs() >= stageDeadline) {
+            sawTimeout = true;
+            continue;
+          }
           if (!res.ok) {
             if (res.errorCode === 'UNAVAILABLE') {
               return makeResearchError('UNAVAILABLE', res.message ?? 'Search provider is not configured', null);
@@ -397,12 +415,15 @@ export class ResearchScoutService {
         return makeResearchError('NO_RESULT', 'No usable visual inspiration found across Pinterest, Behance, or Google', 'studio_preflight');
       } finally {
         this.projectInFlight.delete(req.project_slug);
-        this.inFlightReads.delete(cacheKey);
       }
     })();
 
     this.inFlightReads.set(cacheKey, runPromise);
-    return runPromise;
+    try {
+      return await runPromise;
+    } finally {
+      if (this.inFlightReads.get(cacheKey) === runPromise) this.inFlightReads.delete(cacheKey);
+    }
   }
 
   async runWatchlistSync(
@@ -449,14 +470,6 @@ export class ResearchScoutService {
 
     const receiptKey = `watchlist:${req.project_slug}:${req.request_id}`;
     const digest = canonicalDigest(req);
-    const existingReceipt = this.requestReceipts.get(receiptKey);
-    if (existingReceipt) {
-      if (existingReceipt.digest !== digest) {
-        return makeResearchError('CONFLICT', 'request_id already used with different payload', null);
-      }
-      return existingReceipt.response as WatchlistSyncSuccess;
-    }
-
     const reserved = opts.jobKey ? this.reservedPreflight.get(opts.jobKey) ?? null : null;
     if (opts.jobKey && reserved) {
       this.reservedPreflight.delete(opts.jobKey);
@@ -465,6 +478,14 @@ export class ResearchScoutService {
     const gate = evaluatePreflightGate(preflight, req.project_slug, req.task, req.need, this.clock.wallMs());
     if (!gate.allowed) {
       return gate.error;
+    }
+
+    const existingReceipt = this.requestReceipts.get(receiptKey);
+    if (existingReceipt && existingReceipt.expiresAt > this.clock.monotonicMs()) {
+      if (existingReceipt.digest !== digest) {
+        return makeResearchError('CONFLICT', 'request_id already used with different payload', null);
+      }
+      return existingReceipt.response as WatchlistSyncSuccess;
     }
 
     if (this.projectInFlight.has(req.project_slug)) {
@@ -495,6 +516,9 @@ export class ResearchScoutService {
         const prev = this.lastKnownCommits.get(repo);
         if (prev && prev !== commit) {
           this.invalidateCaches();
+          for (const [id, staged] of this.stagedCandidates) {
+            if (staged.evidence.repo === repo) this.stagedCandidates.delete(id);
+          }
         }
         this.lastKnownCommits.set(repo, commit);
       }

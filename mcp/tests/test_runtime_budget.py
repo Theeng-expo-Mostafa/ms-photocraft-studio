@@ -48,29 +48,25 @@ def _read_proc_rss_bytes(pid: int) -> int | None:
 
 
 def _collect_descendant_pids(root_pid: int) -> list[int]:
-    """Enumerate root_pid plus all descendant PIDs via /proc/<pid>/task/*/children."""
-    seen: list[int] = []
-    queue = [root_pid]
-    visited: set[int] = set()
-    while queue:
-        pid = queue.pop(0)
-        if pid in visited:
-            continue
-        visited.add(pid)
-        seen.append(pid)
-        task_dir = Path(f"/proc/{pid}/task")
-        if not task_dir.is_dir():
+    """Build one parent map per sample, including kernels without task/*/children."""
+    children: dict[int, list[int]] = {}
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdigit():
             continue
         try:
-            for tid_dir in task_dir.iterdir():
-                children_file = tid_dir / "children"
-                if children_file.is_file():
-                    raw = children_file.read_text(encoding="utf-8", errors="ignore").strip()
-                    for tok in raw.split():
-                        if tok.isdigit():
-                            queue.append(int(tok))
-        except OSError:
-            continue
+            for line in (proc / "status").read_text(errors="replace").splitlines():
+                if line.startswith("PPid:"):
+                    children.setdefault(int(line.split()[1]), []).append(int(proc.name))
+                    break
+        except (OSError, ValueError, IndexError):
+            continue  # Child exited during enumeration.
+    seen = []
+    queue = [root_pid]
+    while queue:
+        pid = queue.pop()
+        if pid not in seen:
+            seen.append(pid)
+            queue.extend(children.get(pid, []))
     return seen
 
 
@@ -124,6 +120,21 @@ class _ProcessTreeSampler:
 
 
 class TestRuntimeBudget(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux process tree")
+    def test_sampler_includes_running_child(self):
+        with subprocess.Popen(
+            [sys.executable, "-c", "import sys; data=bytearray(8*1024**2); print(1,flush=True); sys.stdin.readline()"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        ) as child:
+            try:
+                self.assertEqual(child.stdout.readline().strip(), b"1")
+                self.assertIn(child.pid, _collect_descendant_pids(os.getpid()))
+                self.assertGreaterEqual(sample_process_tree_rss_bytes(os.getpid()),
+                                        _read_proc_rss_bytes(os.getpid()) + 8 * 1024**2)
+            finally:
+                child.stdin.close()
+                child.wait(timeout=5)
+
     def test_combined_process_tree_rss_under_1_2_gb_during_worst_case_workload(self) -> None:
         # Verify OS counters are available (fail explicitly if unavailable per T038)
         initial = sample_process_tree_rss_bytes(os.getpid())
@@ -208,6 +219,7 @@ class TestRuntimeBudget(unittest.TestCase):
         finally:
             sampler.stop()
 
+        print(f"Sampled process tree peak: {sampler.peak_bytes} bytes")
         self.assertGreaterEqual(len(sampler.samples), 2, "Expected at least 2 RSS samples during workload")
         self.assertLess(
             sampler.peak_bytes,

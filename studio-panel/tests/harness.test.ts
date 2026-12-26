@@ -951,7 +951,7 @@ describe('T029 Harness mutation, checkpoint, preview freshness, redaction & Stop
         hook_event_name: 'PostToolUse',
         tool_name: 'mcp__vercel-subagents__vercel_qa_reviewer',
         tool_input: { brief: 'Secret brief' },
-        tool_response: { ok: true, passed: true },
+        tool_response: { ok: true, passed: true, preview_sha256: fakeHash },
         tool_use_id: 'q1',
         session_id: 's-cp',
         transcript_path: '',
@@ -1029,4 +1029,31 @@ describe('T029 Harness mutation, checkpoint, preview freshness, redaction & Stop
     assert.equal(session.incomplete, true);
     assert.equal(session.promotionForbidden, true);
   });
+});
+
+it('promotes only an adapted candidate on a matching, fully reviewed preview', async () => {
+  const { parseReviewVerdict } = await import('../server/vercelSubagents.js');
+  assert.equal(parseReviewVerdict('NOT PASS').passed, false);
+  const session = createHarnessSessionState('demo');
+  const saved: string[] = [];
+  const hooks = buildHarnessHooks(session, tmpRoot, {
+    promote: async (id, evidence) => { saved.push(id + evidence.preview_sha256); return true; },
+  });
+  const post = hooks.PostToolUse![0].hooks[0];
+  const send = (name: string, data: Record<string, unknown>, args: Record<string, unknown> = {}) =>
+    post({ hook_event_name: 'PostToolUse', tool_name: name, tool_response: data, tool_input: args,
+      tool_use_id: 'id', session_id: 'sid', transcript_path: '', cwd: tmpRoot }, 'id',
+    { signal: new AbortController().signal });
+  const hash = 'a'.repeat(64);
+  const qa = (digest: string) => send('mcp__vercel-subagents__vercel_qa_reviewer',
+    { ok: true, ...parseReviewVerdict('PASS\nORIGINAL BRAND SAFE'), preview_sha256: digest }, { candidate_id: 'candidate' });
+  await send('mcp__vercel-subagents__watchlist_sync', { ok: true, candidate_ids: ['candidate'] }, { project_slug: 'demo' });
+  await send('mcp__photocraft__photocraft_call', { ok: true }, { method: 'layer.translate' });
+  await send('mcp__photocraft__get_preview', { ok: true, sha256: hash });
+  await qa('b'.repeat(64));
+  assert.equal(session.previewReviewed, false);
+  assert.deepEqual(saved, []);
+  await qa(hash);
+  await qa(hash);
+  assert.deepEqual(saved, ['candidate' + hash]);
 });

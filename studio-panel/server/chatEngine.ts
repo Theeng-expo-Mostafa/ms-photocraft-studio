@@ -510,7 +510,7 @@ export async function runChat(
   const trace: ToolTraceItem[] = [];
   const lastUser = [...req.messages].reverse().find((m) => m.role === 'user')?.content?.trim() || '';
   const projectSlug = (req.projectSlug || '').trim();
-  const jobKey = opts.jobKey ?? `chat:${projectSlug || 'default'}:${Date.now()}`;
+  const jobKey = opts.jobKey ?? `chat:${projectSlug || 'default'}:${crypto.randomUUID()}`;
 
   // 1. Run <1s fast pre-router + mandatory studio_preflight in parallel.
   const [routeDecision, preflight] = await Promise.all([

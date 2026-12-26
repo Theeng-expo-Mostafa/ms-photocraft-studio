@@ -19,6 +19,7 @@ import {
 } from './paths.js';
 import { getEnabledSdkPlugins } from './pluginsManager.js';
 import type { PreflightSnapshot } from './researchPolicy.js';
+import { ResearchPromotionService, type ReviewEvidence } from './reviewPolicy.js';
 import type { ResearchScoutService } from './researchScout.js';
 import { getSecretValue } from './secretsStore.js';
 import { createVercelSubagentsMcpServer } from './vercelSubagents.js';
@@ -123,6 +124,8 @@ export interface HarnessSessionState {
   preflightSnapshot?: PreflightSnapshot | null;
   previewReviewed: boolean;
   lastPreviewSha256?: string;
+  candidateIds?: string[];
+  candidateEditCount?: number;
   lastPreviewEditsCount: number;
   qaPassedForPreviewSha256?: string;
   designEditsCount: number;
@@ -344,7 +347,8 @@ function isMutatingToolCall(shortName: string, toolInput: unknown): boolean {
   if (!DESIGN_EDIT_TOOLS.has(shortName)) return false;
   if (shortName === 'photocraft_call') {
     const obj = toolInput && typeof toolInput === 'object' ? (toolInput as Record<string, unknown>) : {};
-    const cmd = typeof obj.command === 'string' ? obj.command.trim() : '';
+    const method = obj.method ?? obj.command;
+    const cmd = typeof method === 'string' ? method.trim() : '';
     if (READ_ONLY_PHOTOCRAFT_COMMANDS.has(cmd)) return false;
   }
   return true;
@@ -434,7 +438,10 @@ function persistToolLog(entry: LoggedToolStep): void {
 export function buildHarnessHooks(
   session: HarnessSessionState,
   rootDir: string = PHOTOCRAFT_ROOT,
-  opts: { requireCheckpoint?: boolean } = {},
+  opts: {
+    requireCheckpoint?: boolean;
+    promote?: (id: string, review: ReviewEvidence) => Promise<boolean>;
+  } = {},
 ): Partial<Record<HookEvent, HookCallbackMatcher[]>> {
   const enforceCheckpoint = opts.requireCheckpoint ?? session.checkpointRequired;
 
@@ -518,6 +525,13 @@ export function buildHarnessHooks(
       session.preflightDone = true;
     }
 
+    if (shortName === 'watchlist_sync' && isTrustedVercel && decoded.ok) {
+      const ids = decoded.data?.candidate_ids;
+      session.candidateIds = Array.isArray(ids) && rawArgs.project_slug === session.projectSlug
+        ? ids.filter((id): id is string => typeof id === 'string') : [];
+      session.candidateEditCount = session.designEditsCount;
+    }
+
     if (shortName === 'save_checkpoint' && isTrustedPhotocraft && decoded.ok && decoded.data) {
       const cpId = typeof decoded.data.checkpoint_id === 'string' ? decoded.data.checkpoint_id.trim() : '';
       if (cpId) {
@@ -531,12 +545,15 @@ export function buildHarnessHooks(
       session.designEditsCount += 1;
       // Every successful edit invalidates prior preview reviews and QA verdicts.
       session.previewReviewed = false;
+      session.lastPreviewSha256 = undefined;
       session.qaPassedForPreviewSha256 = undefined;
     }
 
     if (shortName === 'get_preview' && isTrustedPhotocraft && decoded.ok && decoded.data) {
       session.previewReviewed = true;
       session.lastPreviewEditsCount = session.designEditsCount;
+      session.lastPreviewSha256 = undefined;
+      session.qaPassedForPreviewSha256 = undefined;
       const hashCandidate = decoded.data.sha256 ?? decoded.data.preview_sha256;
       if (typeof hashCandidate === 'string' && /^[0-9a-f]{64}$/.test(hashCandidate)) {
         session.lastPreviewSha256 = hashCandidate;
@@ -546,13 +563,30 @@ export function buildHarnessHooks(
       }
     }
 
+    if (shortName === 'vercel_qa_reviewer' && isTrustedVercel) {
+      session.previewReviewed = false;
+      session.qaPassedForPreviewSha256 = undefined;
+    }
     if (shortName === 'vercel_qa_reviewer' && isTrustedVercel && decoded.ok && decoded.data) {
-      const passed = decoded.data.passed !== false;
-      if (passed && session.lastPreviewEditsCount === session.designEditsCount) {
-        session.previewReviewed = true;
-        if (session.lastPreviewSha256) {
-          session.qaPassedForPreviewSha256 = session.lastPreviewSha256;
-        }
+      const hash = session.lastPreviewSha256;
+      const passed = decoded.data.passed === true && hash && decoded.data.preview_sha256 === hash
+        && session.lastPreviewEditsCount === session.designEditsCount;
+      session.previewReviewed = Boolean(passed);
+      session.qaPassedForPreviewSha256 = passed ? hash : undefined;
+      const id = rawArgs.candidate_id;
+      if (passed && hash && typeof id === 'string' && session.candidateIds?.includes(id)
+          && session.designEditsCount > (session.candidateEditCount ?? Infinity)
+          && !session.promotionForbidden && opts.promote) {
+        const review = {
+          passed: decoded.data.passed === true,
+          anti_copy_ok: decoded.data.anti_copy_ok === true,
+          brand_ok: decoded.data.brand_ok === true,
+          safe_zone_ok: decoded.data.safe_zone_ok === true,
+          revision: hash, preview_sha256: hash, reviewed_at: new Date().toISOString(),
+        };
+        if (review.anti_copy_ok && review.brand_ok && review.safe_zone_ok &&
+            await opts.promote(id, review)) session.candidateIds = [];
+        else session.incomplete = true;
       }
     }
 
@@ -616,10 +650,13 @@ export function buildClaudeQueryOptions(params: {
     model: params.modelOverride,
   });
 
+  const research = params.researchService;
+  const promoter = research?.promotionWriter && new ResearchPromotionService(research.promotionWriter);
   const externalServers = params.mcpManager.buildSdkMcpServers();
   const vercelServer = createVercelSubagentsMcpServer({
     researchService: params.researchService,
     jobKey: params.jobKey ?? params.session.jobKey,
+    projectSlug: params.session.projectSlug,
   });
   const mcpServers: Record<string, SdkMcpServerConfig> = {
     ...externalServers,
@@ -644,6 +681,23 @@ export function buildClaudeQueryOptions(params: {
     agents: buildNativeSubagents(),
     hooks: buildHarnessHooks(params.session, PHOTOCRAFT_ROOT, {
       requireCheckpoint: params.session.checkpointRequired,
+      promote: async (id, review) => {
+        const slug = params.session.projectSlug;
+        if (!promoter || !slug || !research) return false;
+        const candidate = research.getStagedCandidate(id);
+        if (!candidate || candidate.project_slug !== slug) return false;
+        const hash = review.preview_sha256;
+        // The content-addressed revision identifies the exact rendered adaptation.
+        const result = await promoter.promoteIfVerified({
+          request_id: hash, project_slug: slug, candidate, revision: hash, preview_sha256: hash,
+          review,
+        });
+        if (!result.ok) return false;
+        const sync = await params.mcpManager.callTool('sync_project_memory', {
+          slug, summary: `Reviewed ${candidate.tag} adaptation ${id}`, run_graphify: false,
+        });
+        return sync.ok;
+      },
     }),
     plugins,
     maxTurns: params.maxTurns ?? DEFAULT_MAX_TURNS,
@@ -742,10 +796,11 @@ export async function runClaudeHarnessChat(params: {
     }
 
     return {
-      ok: true,
+      ok: !session.incomplete,
+      ...(session.incomplete ? { error: 'Visual review or knowledge synchronization incomplete' } : {}),
       profile: profileId,
       model: String(options.env?.ANTHROPIC_MODEL || profile.defaultModel || 'local-claude'),
-      reply: finalText || 'Task completed via Claude Agent SDK harness.',
+      reply: session.incomplete ? 'Visual review or knowledge synchronization incomplete.' : finalText || 'Task completed via Claude Agent SDK harness.',
       loggedSteps: session.loggedSteps,
       costUsd: totalCostUsd,
     };

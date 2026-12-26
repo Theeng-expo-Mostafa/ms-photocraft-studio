@@ -101,21 +101,23 @@ class McpPreflightReader implements PreflightReader {
           const memRes = await this.mcp.callTool('memory_search_and_learn', {
             action: 'search',
             query_or_entry: need,
+            project_slug: projectSlug,
             top_k: 5,
           });
           if (memRes.ok && memRes.data && typeof memRes.data === 'object') {
             const extraHits = (memRes.data as { results?: unknown[]; hits?: unknown[] }).results
               ?? (memRes.data as { hits?: unknown[] }).hits
-              ?? [];
+              ?? null;
+            if (!Array.isArray(extraHits) || (memRes.data as {ok?: boolean}).ok === false) return null;
             if (Array.isArray(extraHits) && extraHits.length > 0) {
               const existing = Array.isArray(raw.memory_hits) ? raw.memory_hits : [];
               raw.memory_hits = [...existing, ...extraHits];
             }
-          }
+          } else return null;
         } catch {
-          // Leave memory_warning detection to snapshot/preflight.
+          return null;
         }
-      }
+      } else return null;
       return snapshotFromRawPreflight(raw, projectSlug, task, Date.now());
     } catch {
       return null;
@@ -138,18 +140,8 @@ function isLoopbackHostHeader(hostHeader: string | undefined): boolean {
   if (!hostHeader) return false;
   const trimmed = hostHeader.trim().toLowerCase();
   if (!trimmed) return false;
-  let hostname = trimmed;
-  if (trimmed.startsWith('[')) {
-    const close = trimmed.indexOf(']');
-    if (close < 0) return false;
-    hostname = trimmed.slice(0, close + 1);
-  } else {
-    const colon = trimmed.indexOf(':');
-    if (colon >= 0) {
-      hostname = trimmed.slice(0, colon);
-    }
-  }
-  return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]';
+  const match = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::([0-9]{1,5}))?$/.exec(trimmed);
+  return !!match && (!match[1] || Number(match[1]) <= 65535);
 }
 
 function isTrustedLoopbackOrigin(originHeader: string | undefined): boolean {
@@ -157,6 +149,7 @@ function isTrustedLoopbackOrigin(originHeader: string | undefined): boolean {
   try {
     const parsed = new URL(originHeader.trim());
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    if (parsed.origin !== originHeader) return false;
     const host = parsed.hostname.toLowerCase();
     return host === '127.0.0.1' || host === 'localhost' || host === '[::1]' || host === '::1';
   } catch {
@@ -181,7 +174,7 @@ async function readStrictJsonBody(
   maxBytes: number,
 ): Promise<{ ok: true; body: Record<string, unknown> } | { ok: false; error: ResearchErrorEnvelope }> {
   const contentType = String(req.headers['content-type'] || '').toLowerCase();
-  if (!contentType.includes('application/json')) {
+  if (contentType.split(';')[0].trim() !== 'application/json') {
     return {
       ok: false,
       error: makeResearchError('INVALID_INPUT', 'Content-Type must be application/json', null),
@@ -213,7 +206,7 @@ async function readStrictJsonBody(
       if (done) return;
       total += chunk.byteLength;
       if (total > maxBytes) {
-        req.destroy();
+        req.resume();
         fail(`Request body exceeded ${maxBytes} bytes`);
         return;
       }
