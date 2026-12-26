@@ -186,6 +186,7 @@ jobs:
           fi
 
           if [[ -d "mcp/tests" ]] && find mcp/tests -maxdepth 2 -type f -name 'test_*.py' | grep -q .; then
+            python3 -m pip install --no-cache-dir pillow requests
             echo "Running unittest discovery in mcp/tests..."
             python3 -m unittest discover -s mcp/tests -v
           else

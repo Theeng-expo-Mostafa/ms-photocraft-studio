@@ -34,3 +34,11 @@ Owner: Codex after Antigravity handoff. All checks pending. For each item record
 - [ ] CHK019 NFR02: Record SKILL.md bytes (<8,192, pointer growth ≤512), combined process peak (<1,200,000,000 bytes), sampling coverage and zero heavy ML dependencies.
 - [ ] CHK020 NFR02: Inspect tracked and staged files for secrets, tokens, local configuration, databases, executable binaries and forbidden paths using current CI patterns. Require zero findings.
 - [ ] CHK021 NFR01–02: Verify one matching branch/spec, English artifacts, clean diff checks and successful ci-spec-gate.yml for the exact implementation SHA. Recheck after every fix. No release on skipped or pending checks.
+
+## Constitution v1.1.0 Principle VI — Clean Architecture and DDIA
+
+- [ ] CHK022 T004a–b: Inspect resolved Python and TypeScript import graphs for cycles and outward edges. Verify SOLID ports, private implementations, startup-only injection and immutable DTOs. Run policy suites with fakes and no network, disk or SQLite. Confirm MCP, HTTP, GitHub and filesystem Humble Objects contain no policy.
+- [ ] CHK023 T019a, T034a: Round-trip github_watchlist.json, actions/MANIFEST.json and imported_skills/ v1 fixtures through old and new readers. Verify defaults, nested unknown fields, large IDs, unchanged permissions, unsupported-version refusal and backup restoration.
+- [ ] CHK024 T019b: Fake clock jumps, cancellation, 5xx, rate limits and lost replies. Trace request IDs through final receipts. Assert monotonic budgets, no nested retries, cache expiry, size bounds, project isolation, HEAD invalidation and denial of conflicting reuse.
+- [ ] CHK025 T019c: Hold SQLite locks beyond two seconds, replay duplicate and older generations and crash between JSON publication and indexing. Verify bounded retries, transaction rollback, pending recovery, one matching FTS row and no stale cache reads. Record retry counts, lag and p95/p99.
+- [ ] CHK026 T024a: Kill save_checkpoint before flush, before rename and after publication before acknowledgment. Simulate disk full and failed sync. Require intact prior state, no visible partial checkpoint, verified restore and one durable receipt on replay.
