@@ -54,6 +54,7 @@
 
 ## 3. Mandatory Laws (Pointer)
 - Read `STUDIO_CONSTITUTION.md` and `skills/photocraft-studio/SKILL.md` (`< 8 KB`).
+- Engineering & Architecture Skills (bundled in `skills/`, `.agents/skills/`, and `.claude/skills/`): apply **`clean-architecture`** (primary law for Studio & Rust crate/module boundaries, SOLID, Humble Objects, DTOs) and **`designing-data-intensive-applications`** (storage, SQLite/vector memory, schema evolution, retries/idempotency).
 - Windows isolation: keep everything on `E:\Programs\PhotoCraft-Mobde3\`; zero writes to `C:` (except existing Desktop shortcut `MS PhotoCraft Studio.lnk`).
 - DirectML guard: keep `onnxruntime>=1.18.0; sys_platform != "win32"` in `requirements-studio.txt` so Windows Portable keeps `onnxruntime-directml 1.24.4`.
 - Auto-Sync & Push Law: `git pull origin main` before work; audit secrets -> `git commit` -> `git push origin main` immediately after any edit/record.

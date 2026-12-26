@@ -76,3 +76,11 @@ Before executing **any** design, editing, refactoring, or asset task, every agen
   2. Create a clean **`git commit`** in English.
   3. Execute **`git push origin main`** immediately so `origin/main` stays synchronized in real time and Remote Agents always see every local change without merge conflicts.
 - **Pull First on Every Session:** Every agent (local or remote) **MUST** start its session with **`git pull origin main`** before inspecting or modifying any repository file.
+
+---
+
+## 7. Engineering Architecture & Data Systems Law
+
+- **Bundled Reference Skills (`skills/`, `.agents/skills/`, `.claude/skills/`):**
+  - **`clean-architecture`** *(mandatory priority for Studio & Rust development)*: Enforce inward-pointing dependencies, SOLID module boundaries, acyclic component/crate graphs, Humble Objects for UI/HTTP/TCP/IPC adapters, plain boundary DTOs, and strict visibility across both `ms-photocraft-studio` and the Rust `photocraft` codebase.
+  - **`designing-data-intensive-applications`**: Enforce backward/forward-compatible schema evolution, monotonic timeouts, idempotent IPC/HTTP/MCP boundaries, SQLite/vector memory integrity, and zero uncoordinated dual writes.
