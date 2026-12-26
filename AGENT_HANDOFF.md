@@ -5,11 +5,13 @@
 ## 1. Repository & Fork Topology
 - **Active studio repo (read/write):** `https://github.com/Theeng-expo-Mostafa/ms-photocraft-studio` (`main`)
   - Latest prior commit before this handoff: `f6f4b23` (`feat(windows): add scoped auto-shutdown watcher and AGENT_HANDOFF.md`)
-  - Current milestone: record native desktop `MS Studio Panel` (`photocraft` branch `feat/ms-studio-panel` @ `835d90c02`) and cloud Windows build workflow
+  - Previous milestone: record native desktop `MS Studio Panel` (`photocraft` branch `feat/ms-studio-panel` @ `835d90c02`) and cloud Windows build workflow
 - **Rust core fork (`theeng-expo-mostafa/photocraft`):** `https://github.com/Theeng-expo-Mostafa/photocraft`
   - `main`: **untouched** (`286535521`, kept clean for upstream Sync fork)
-  - Active feature branch: **`feat/ms-studio-panel`** (latest commit **`835d90c02`**, panel commit **`a4cd849e1`**)
+  - Previous panel branch: **`feat/ms-studio-panel`** (latest commit **`835d90c02`**, panel commit **`a4cd849e1`**)
   - Builds Windows `MS-PhotoCraft.exe` via `.github/workflows/build-ms-photocraft.yml` (`workflow_dispatch`, `windows-latest` 16 GB RAM runner). Never run `cargo build --release -p photocraft` locally on 2 GB RAM remotes.
+
+- Windows defaults to `PHOTOCRAFT_MODE=auto`. Use live TCP when 127.0.0.1:7878 responds within 250 ms, otherwise use the one-shot CLI (`PHOTOCRAFT_CLI`, then `photocraft-cli.exe`, then `.local-bin/bin/photocraft-cli` under `PHOTOCRAFT_ROOT`). Check `studio_preflight.runtime.effective_mode` and `cli_available`. Rust fork build branch: `feat/ms-studio-panel-audit-cli`.
 
 ## 2. Verified Current State (`0.24.6`)
 - **Native Desktop Panel (`feat/ms-studio-panel` @ `835d90c02`):**
@@ -58,7 +60,7 @@
 - Never commit `PhotoCraftData/`, `mobde3/`, `PhotoCraft-Mobde3.exe`, `.env*`, `*.token`, or secrets.
 
 ## 4. Next Exact Step
-1. Trigger `.github/workflows/build-ms-photocraft.yml` manually (`workflow_dispatch`) on branch **`feat/ms-studio-panel`** in `Theeng-expo-Mostafa/photocraft` on GitHub Actions.
+1. Trigger `.github/workflows/build-ms-photocraft.yml` manually (`workflow_dispatch`) on branch **`feat/ms-studio-panel-audit-cli`** in `Theeng-expo-Mostafa/photocraft` on GitHub Actions.
 2. Download the `MS-PhotoCraft-win-x64` artifact, extract **`MS-PhotoCraft.exe`**, and drop it into `E:\Programs\PhotoCraft-Mobde3\`.
 3. Launch `launch-studio-silent.vbs` (auto-detects `MS-PhotoCraft.exe`, starts port `8080` + `--control 7878`), verify the right-hand Arabic `MS Studio Panel` renders connected Arabic glyphs and controls live recipes/chat/palettes alongside external MCP agents, and verify clean auto-shutdown when closing `MS-PhotoCraft.exe`.
 4. Optional follow-ups: run a real-photo visual test of `separate_subject_and_clean_bg`, upgrade `MOBDE3_BG_MODEL` to `RMBG-2.0`/`BiRefNet`, or add API keys / local `opencode` (`http://127.0.0.1:4096`) in Settings.

@@ -52,7 +52,7 @@ _EMBED_LOCK = threading.Lock()
 _EMBED_MODEL: Any = None
 _DB_LOCK = threading.Lock()
 
-PHOTOCRAFT_MODE = os.environ.get("PHOTOCRAFT_MODE", "live").strip().lower()
+PHOTOCRAFT_MODE = os.environ.get("PHOTOCRAFT_MODE", "auto" if os.name == "nt" else "live").strip().lower()
 CONTROL_HOST = os.environ.get("PHOTOCRAFT_CONTROL_HOST", "127.0.0.1")
 CONTROL_PORT = int(os.environ.get("PHOTOCRAFT_CONTROL_PORT", "7878"))
 TOKEN_FILE = Path(os.environ.get("PHOTOCRAFT_CONTROL_TOKEN_FILE") or (DATA_DIR / "control.token"))
@@ -79,30 +79,18 @@ def _resolve_graphify_cmd() -> Path | None:
 
 
 def _resolve_headless_cli() -> Path | None:
-    env_cli = (os.environ.get("PHOTOCRAFT_CLI") or "").strip()
-    if env_cli:
-        p = Path(env_cli)
-        if p.is_file():
-            return p
-        found = shutil.which(env_cli)
-        if found:
-            return Path(found)
-    for rel in (
-        ".local-bin/bin/photocraft-cli",
-        ".local-bin/bin/photocraft",
-        ".local-bin/photocraft-cli",
-        ".local-bin/photocraft",
-        "photocraft-cli",
-        "photocraft",
-    ):
-        cand = ROOT / rel
-        if cand.is_file():
-            return cand
-    for bin_name in ("photocraft-cli", "photocraft"):
-        found = shutil.which(bin_name)
-        if found:
-            return Path(found)
+    override = (os.environ.get("PHOTOCRAFT_CLI") or "").strip()
+    for candidate in (override, ROOT / "photocraft-cli.exe", ROOT / ".local-bin/bin/photocraft-cli"):
+        if candidate and (found := shutil.which(str(candidate))):
+            return Path(found).absolute()
     return None
+
+
+def _use_headless() -> bool:
+    return PHOTOCRAFT_MODE == "headless" or (
+        PHOTOCRAFT_MODE == "auto" and not _probe_live()["reachable"]
+    )
+
 
 SERVER_NAME = "photocraft-mcp"
 SERVER_VERSION = "1.2.0"
@@ -389,6 +377,7 @@ class ControlClient:
         self._lock = threading.Lock()
         self._sock: socket.socket | None = None
         self._file: Any = None
+        self._session_dir = None
         self._seq = 0
         self._commands_cache: list[dict[str, Any]] | None = None
 
@@ -438,30 +427,41 @@ class ControlClient:
         cli = _resolve_headless_cli()
         if cli is None:
             raise RuntimeError(
-                "PHOTOCRAFT_MODE=headless requested, but no photocraft CLI binary was found "
+                "No headless PhotoCraft CLI binary was found "
                 "(set PHOTOCRAFT_CLI or install into .local-bin/bin/photocraft-cli)."
             )
+        # Each stdio process exits on EOF. Carry the active document across calls.
+        method = {"app.open": "doc.open", "app.save": "doc.save"}.get(method, method)
+        params = dict(params or {})
+        if method in ("doc.open", "doc.save", "doc.render"):
+            target = ensure_inside_root(params["path"])
+            target.relative_to(ROOT)
+            params["path"] = str(target)
+
+        if self._session_dir is None:
+            self._session_dir = tempfile.TemporaryDirectory(dir=ROOT, prefix=".photocraft-")
+        current = Path(self._session_dir.name) / "current.pcraft"
+        pending = current.with_name("pending.pcraft")
+        requests = []
+        if current.exists() and method not in ("doc.open", "engine.commands") and params.get("command") != "file.new":
+            requests.append({"id": -1, "method": "doc.open", "params": {"path": str(current)}})
         self._seq += 1
-        req = {"id": self._seq, "method": method, "params": params or {}}
+        requests.append({"id": self._seq, "method": method, "params": params})
+        checkpoint = method in ("doc.open", "engine.execute")
+        if checkpoint:
+            requests.append({"id": -2, "method": "doc.save", "params": {"path": str(pending)}})
+
         env = dict(os.environ)
-        env.setdefault("CRAFT_FONT_STORE", str(FONTS_DIR))
-        env.setdefault("PHOTOCRAFT_AUTOMATION_READ_ROOT", str(ROOT))
-        env.setdefault("PHOTOCRAFT_AUTOMATION_WRITE_ROOT", str(ROOT))
-        if "cli" in cli.name.lower():
-            argv = [
-                str(cli),
-                "serve",
-                "--no-gpu",
-                "--automation-read-root",
-                str(ROOT),
-                "--automation-write-root",
-                str(ROOT),
-            ]
-        else:
-            argv = [str(cli), "--headless"]
+        for key in ("PHOTOCRAFT_CONTROL_PORT", "PHOTOCRAFT_CONTROL_TOKEN", "PHOTOCRAFT_CONTROL_TOKEN_FILE"):
+            env.pop(key, None)
+        env["CRAFT_FONT_STORE"] = str(FONTS_DIR)
+        env["PHOTOCRAFT_AUTOMATION_READ_ROOT"] = env["PHOTOCRAFT_AUTOMATION_WRITE_ROOT"] = str(ROOT)
         proc = subprocess.run(
-            argv,
-            input=(json.dumps(req, ensure_ascii=False) + "\n").encode("utf-8"),
+            [str(cli), "serve", "--no-gpu", "--automation-read-root", str(ROOT),
+             "--automation-write-root", str(ROOT)],
+            input="".join(json.dumps(req, ensure_ascii=False) + "\n" for req in requests).encode(),
+            cwd=ROOT,
+            check=True,
             capture_output=True,
             env=env,
             timeout=60,
@@ -470,10 +470,19 @@ class ControlClient:
         if not lines:
             err = proc.stderr.decode("utf-8", errors="replace").strip()
             raise RuntimeError(f"Headless CLI returned no output (exit={proc.returncode}): {err[:300]}")
-        return json.loads(lines[-1])
+        replies = [json.loads(line) for line in lines]
+        if [r.get("id") for r in replies] != [r["id"] for r in requests]:
+            raise RuntimeError("Unexpected headless response sequence")
+        for reply in replies:
+            if not reply.get("ok"):
+                return reply
+        if checkpoint:
+            pending.replace(current)
+            return replies[-2]
+        return replies[-1]
 
     def call_protocol(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
-        if PHOTOCRAFT_MODE == "headless":
+        if _use_headless():
             with self._lock:
                 return self._call_headless(method, params)
         with self._lock:
@@ -606,6 +615,20 @@ def tool_get_preview(args: dict[str, Any]) -> dict[str, Any]:
         res["path"] = str(out_path)
         res["bytes"] = out_path.stat().st_size if out_path.is_file() else 0
         if include_b64 and out_path.is_file():
+            res["base64_png"] = base64.b64encode(out_path.read_bytes()).decode("ascii")
+        return res
+
+    if _use_headless():
+        out_path.relative_to(ROOT)
+        with CLIENT._lock:
+            resp = CLIENT._call_headless("doc.render", {"path": str(out_path)})
+        if not resp.get("ok"):
+            raise RuntimeError(f"doc.render failed: {resp.get('error')}")
+        with Image.open(out_path) as image:
+            w, h = image.size
+        res = {"path": str(out_path), "width": w, "height": h,
+               "bytes": out_path.stat().st_size, "source": "composite"}
+        if include_b64:
             res["base64_png"] = base64.b64encode(out_path.read_bytes()).decode("ascii")
         return res
 
@@ -2249,16 +2272,9 @@ def _summarize_lessons_log(max_chars: int = 1200) -> str:
     return f"{head}\n...\n{tail}"
 
 
-def _probe_photocraft_connectivity() -> dict[str, Any]:
-    if PHOTOCRAFT_MODE == "headless":
-        cli = _resolve_headless_cli()
-        return {
-            "reachable": cli is not None,
-            "transport": "headless-cli",
-            "cli_path": str(cli) if cli else None,
-        }
+def _probe_live() -> dict[str, Any]:
     try:
-        with socket.create_connection((CONTROL_HOST, CONTROL_PORT), timeout=0.6):
+        with socket.create_connection((CONTROL_HOST, CONTROL_PORT), timeout=0.25):
             return {
                 "reachable": True,
                 "transport": f"tcp://{CONTROL_HOST}:{CONTROL_PORT}",
@@ -2284,12 +2300,21 @@ def tool_studio_preflight(args: dict[str, Any]) -> dict[str, Any]:
     os_name = "windows" if os.name == "nt" else ("darwin" if sys.platform == "darwin" else "linux")
     constitution_path = ROOT / "STUDIO_CONSTITUTION.md"
     banned_loaded = [m for m in ("torch", "tensorflow", "jax") if m in sys.modules]
+    cli = _resolve_headless_cli()
+    connectivity = {} if PHOTOCRAFT_MODE == "headless" else _probe_live()
+    effective_mode = "live"
+    if PHOTOCRAFT_MODE == "headless" or (PHOTOCRAFT_MODE == "auto" and not connectivity["reachable"]):
+        effective_mode = "headless-auto" if PHOTOCRAFT_MODE == "auto" else "headless"
+        connectivity = {"reachable": cli is not None, "transport": "headless-cli",
+                        "cli_path": str(cli) if cli else None}
     runtime: dict[str, Any] = {
+        "effective_mode": effective_mode,
+        "cli_available": cli is not None,
         "os": os_name,
         "mode": PHOTOCRAFT_MODE,
         "profile": f"{os_name}-{PHOTOCRAFT_MODE}",
         "root": str(ROOT),
-        "connectivity": _probe_photocraft_connectivity(),
+        "connectivity": connectivity,
         "constitution_present": constitution_path.is_file(),
         "skill_md_bytes": (ROOT / "skills" / "photocraft-studio" / "SKILL.md").stat().st_size
         if (ROOT / "skills" / "photocraft-studio" / "SKILL.md").is_file()

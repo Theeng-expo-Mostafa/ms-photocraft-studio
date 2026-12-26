@@ -352,3 +352,7 @@
   - **Rust Verification (2 GB RAM Safe Env):** `cargo fmt -p photocraft-ui-base -p photocraft-ui-egui -- --check` **PASS**; `cargo check -p photocraft-ui-egui -j 1` **PASS (0 errors, 0 warnings, `49.98s`)**.
   - **Clean Branding & Compatibility:** Zero Mobde3 / Arabian AI School logos or assets; `--control 7878`, `--control-token-file`, `portable.txt`, `CRAFT_FONT_STORE`, and `scripts/studio-watcher.ps1` lifecycle preserved 100%.
 - **Next Exact Step:** Trigger `.github/workflows/build-ms-photocraft.yml` (`workflow_dispatch`) on `feat/ms-studio-panel`, download `MS-PhotoCraft.exe`, place in `E:\Programs\PhotoCraft-Mobde3\`, and verify live launch + auto-shutdown via `launch-studio-silent.vbs`.
+
+## Automatic transport
+
+Windows defaults to `PHOTOCRAFT_MODE=auto`. Use live TCP when 127.0.0.1:7878 responds within 250 ms, otherwise use the one-shot CLI (`PHOTOCRAFT_CLI`, then `photocraft-cli.exe`, then `.local-bin/bin/photocraft-cli` under `PHOTOCRAFT_ROOT`). Check `studio_preflight.runtime.effective_mode` and `cli_available`. Rust fork build branch: `feat/ms-studio-panel-audit-cli`.

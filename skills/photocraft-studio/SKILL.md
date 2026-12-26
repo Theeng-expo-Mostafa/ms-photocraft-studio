@@ -57,3 +57,7 @@ description: Drive PhotoCraft 0.24.6 (Windows live TCP 127.0.0.1:7878 or Linux h
 - `photocraft-cli` uses `serve --no-gpu --automation-read-root ... --automation-write-root ...`.
 - `photocraft-web-0.24.6.zip`: `app/photocraft-web.js` expects `/app/snippets/` (mapped server-side).
 - Docs: `references/commands-reference.md` | `references/reference-to-layers.md` | `references/photoshop-workflows.md`.
+
+## Automatic transport
+
+Windows defaults to `PHOTOCRAFT_MODE=auto`. Use live TCP when 127.0.0.1:7878 responds within 250 ms, otherwise use the one-shot CLI (`PHOTOCRAFT_CLI`, then `photocraft-cli.exe`, then `.local-bin/bin/photocraft-cli` under `PHOTOCRAFT_ROOT`). Check `studio_preflight.runtime.effective_mode` and `cli_available`. Rust fork build branch: `feat/ms-studio-panel-audit-cli`.
