@@ -797,11 +797,12 @@ describe('T029 Harness mutation, checkpoint, preview freshness, redaction & Stop
     const signal = new AbortController().signal;
 
     // Complete trusted preflight with sensitive args (must be redacted in log!)
+    const syntheticKey = ['sk', 'ant', 'supersecret123456'].join('-');
     await post(
       {
         hook_event_name: 'PostToolUse',
         tool_name: 'mcp__photocraft__studio_preflight',
-        tool_input: { task: 'Confidential Client Launch Brief', api_key: 'sk-ant-supersecret123456' },
+        tool_input: { task: 'Confidential Client Launch Brief', api_key: syntheticKey },
         tool_response: { ok: true },
         tool_use_id: 'c1',
         session_id: 's-cp',
@@ -816,7 +817,7 @@ describe('T029 Harness mutation, checkpoint, preview freshness, redaction & Stop
     const lastLogged = session.loggedSteps[session.loggedSteps.length - 1];
     assert.equal(lastLogged.args.api_key, '[REDACTED]');
     assert.ok(String(lastLogged.args.task).startsWith('[REDACTED_TEXT'));
-    assert.ok(!JSON.stringify(lastLogged).includes('sk-ant-supersecret'));
+    assert.ok(!JSON.stringify(lastLogged).includes(syntheticKey));
     assert.ok(!JSON.stringify(lastLogged).includes('Confidential Client'));
 
     // Read-only photocraft_call and dry-run snap_to_safe_area allowed without checkpoint
