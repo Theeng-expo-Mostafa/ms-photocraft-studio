@@ -37,7 +37,8 @@ if ($StartPanel -eq 1 -and (Test-Path -LiteralPath $panelEntry)) {
     $listening = Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue
     if (-not $listening) {
         $env:PHOTOCRAFT_ROOT = $Root
-        $env:PHOTOCRAFT_MODE = 'live'
+        $env:PHOTOCRAFT_MODE = 'auto'
+        $env:STUDIO_PANEL_HOST = '127.0.0.1'
         $env:STUDIO_PANEL_PORT = '8080'
         $panelProc = Start-Process `
             -FilePath 'node.exe' `

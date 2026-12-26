@@ -1,15 +1,16 @@
 {
   "schema_version": 1,
-  "description": "Configurable MCP stdio servers mounted by studio-panel. Add extra MCP entries here without modifying server code.",
+  "description": "Core MCP server mounted by the Rust-first studio-panel backend. User-managed external stdio/http MCP servers live in PhotoCraftData/external-mcp-servers.json.",
   "servers": [
     {
       "id": "photocraft",
       "label": "PhotoCraft Studio MCP",
+      "transport": "stdio",
       "enabled": true,
       "command": "auto-python",
       "args": ["../mcp/server.py"],
       "env": {
-        "PHOTOCRAFT_MODE": "${PHOTOCRAFT_MODE:-headless}"
+        "PHOTOCRAFT_MODE": "${PHOTOCRAFT_MODE:-auto}"
       }
     }
   ]

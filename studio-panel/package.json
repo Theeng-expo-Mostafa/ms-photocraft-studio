@@ -1,39 +1,32 @@
 {
   "name": "ms-photocraft-studio-panel",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Arabic RTL interactive studio panel for ms-photocraft-studio (PhotoCraft Web iframe + MCP SDK + Vercel AI / OpenCode SDK)",
+  "description": "Rust-first backend and hybrid Claude Agent SDK + Vercel AI SDK harness server for native MS Studio Panel (port 8080)",
   "scripts": {
-    "dev": "vite",
     "dev:server": "tsx server/index.ts",
-    "build:client": "vite build",
+    "build": "tsc -p tsconfig.server.json",
     "build:server": "tsc -p tsconfig.server.json",
-    "build": "npm run build:client && npm run build:server",
     "start": "node dist/server/index.js",
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.server.json"
+    "typecheck": "tsc --noEmit -p tsconfig.server.json",
+    "test": "node --import tsx --test tests/*.test.ts"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^1.2.12",
-    "@ai-sdk/google": "^1.2.22",
-    "@ai-sdk/openai": "^1.3.22",
-    "@modelcontextprotocol/sdk": "^1.12.0",
-    "@opencode-ai/sdk": "^1.0.0",
-    "ai": "^4.3.16",
+    "@ai-sdk/anthropic": "^4.0.128",
+    "@ai-sdk/google": "^4.0.149",
+    "@ai-sdk/openai": "^4.0.144",
+    "@anthropic-ai/claude-agent-sdk": "^0.3.358",
+    "@anthropic-ai/sdk": "^0.93.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "ai": "^7.1.20",
     "express": "^5.1.0",
-    "lucide-react": "^0.511.0",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "zod": "^3.25.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/express": "^5.0.1",
     "@types/node": "^22.15.0",
-    "@types/react": "^19.1.0",
-    "@types/react-dom": "^19.1.0",
-    "@vitejs/plugin-react": "^4.4.1",
     "tsx": "^4.19.4",
-    "typescript": "^5.8.3",
-    "vite": "^6.3.5"
+    "typescript": "^5.8.3"
   }
 }

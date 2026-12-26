@@ -356,3 +356,28 @@
 ## Automatic transport
 
 Windows defaults to `PHOTOCRAFT_MODE=auto`. Use live TCP when 127.0.0.1:7878 responds within 250 ms, otherwise use the one-shot CLI (`PHOTOCRAFT_CLI`, then `photocraft-cli.exe`, then `.local-bin/bin/photocraft-cli` under `PHOTOCRAFT_ROOT`). Check `studio_preflight.runtime.effective_mode` and `cli_available`. Rust fork build branch: `feat/ms-studio-panel-audit-cli`.
+
+---
+
+## Turn 17 — Studio v2 Rust-First Backend, Hybrid Claude Agent SDK Harness, 22-Tool MCP & Offline-Safe Hybrid Memory
+- **Branch:** `feat/rust-first-claude-harness` (uncommitted pending Windows CI artifact verification & review).
+- **Removed Legacy Bloat (`studio-panel/`):**
+  - Removed 12 legacy React/Vite/iframe files (`index.html`, `vite.config.ts`, `tsconfig.json`, `src/*`), `/photocraft/` iframe serving, `resolveWebRoot()`, `CLIENT_DIST_DIR`, and `buildFontsManifestText()`.
+  - Removed 8 npm packages: `@opencode-ai/sdk`, `react`, `react-dom`, `lucide-react`, `@types/react`, `@types/react-dom`, `@vitejs/plugin-react`, `vite`.
+- **Hybrid Agent Harness (`studio-panel/server/`):**
+  - Installed `@anthropic-ai/claude-agent-sdk` (`^0.3.358`), `@anthropic-ai/sdk` (`^0.93.0`), `ai` (`^7.1.20`), `@ai-sdk/openai` (`^4.0.144`), `@ai-sdk/google` (`^4.0.149`), `@ai-sdk/anthropic` (`^4.0.128`), `@modelcontextprotocol/sdk` (`^1.32.3`), `zod` (`^4.6.7`).
+  - `claudeHarness.ts`: 4 switchable profiles (`opencode-go` default with `glm-5.3` / `kimi-k3.1-pro` / `hy4-flash`, `opencode-console`, `openrouter`, `local-claude` with `settingSources: ["user","project","local"]`); always spreads `{ ...process.env, ...profileEnv }`, blanks `ANTHROPIC_API_KEY: ""` on proxy profiles, strips `/v1/messages` from `ANTHROPIC_BASE_URL`, enforces `maxTurns=16` & `maxBudgetUsd=0.75`. Graphic designer sandbox loads `studio-brain/DESIGNER_AGENT.md`, disallows `["Bash","Edit","Write","NotebookEdit"]`, mounts `photocraft` (`stdio`) + external `stdio`/`http` MCPs + `PHOTOCRAFT_ROOT/plugins/`, defines native `haiku` subagents (`canvas-ops`, `assets-hunter`, `qa-auditor`), and attaches `PreToolUse` / `PostToolUse` / `Stop` hooks (fixed `stripMcpPrefix` regex).
+  - `vercelSubagents.ts`: in-process `createSdkMcpServer({ name: "vercel-subagents" })` wrapping `vercel_fast_router`, `vercel_vision_forensics`, and `vercel_qa_reviewer` (`ai` v7, retry cap `<= 2`, `Jev` / OpenRouter free / Gemini Flash Lite / Helium).
+  - `secretsStore.ts`: loopback-only masked GET / allowlisted POST writing solely to `PhotoCraftData/.env.local` (newline-injection safe, `0600` on POSIX).
+  - `mcpManager.ts`, `pluginsManager.ts`, `assetsFallback.ts`, `chatEngine.ts`, `index.ts`: lean Express 5 backend on `127.0.0.1:8080` with minimal JSON `GET /`.
+  - Updated `launch-photocraft-mcp.bat` (creates `plugins\`), `scripts/studio-watcher.ps1` (`PHOTOCRAFT_MODE=auto`, `STUDIO_PANEL_HOST=127.0.0.1`, `STUDIO_PANEL_PORT=8080`), and `studio-panel/mcp.servers.json`.
+- **Rust Panel v2 Contract Fixes (`photocraft` `3f7b780c2f`):**
+  - `GET /api/brain`: returns `projects: string[]` matching Rust `Vec<String>` (detailed entries moved to `projectDetails`).
+  - `POST /api/chat`: returns `preflightSummary` as a `string` matching Rust `preflightSummary.as_str()` (structured object kept in `preflight`).
+  - `POST /api/mcp/servers`: supports both full upsert (`stdio`/`http`) and partial `{ id, enabled }` checkbox toggle; protects built-in `photocraft` from deletion.
+- **MCP & Studio Brain Expansion (`mcp/` + `studio-brain/`):**
+  - Added `studio-brain/DESIGNER_AGENT.md` and `studio-brain/hybrid_memory.py` (local-cache-only `fastembed`, SQLite FTS5 + TF-IDF fallback, lightweight PIL visual signature `18.17 ms`).
+  - Added `mcp/studio_extensions.py` & updated `mcp/server.py` to **22 tools** (`search_free_assets`, `insert_asset_layer`, `remove_masked_object`, `match_reference_memory`, `build_carousel_deck`; `init_design_project` now scaffolds `01_Assets_Materials`, `02_Reference`, `03_Brand_Logo`, `04_Exports`).
+- **Verification Results:**
+  - `studio-panel`: `npm run typecheck` **PASS**, `npm run build` **PASS**, `npm test` **14/14 PASS** (`0` failed); live E2E connected **22 tools**, `rssMb: 85.7`, `recipes: 11`, `actions: 4`, `brands: 16`, `fonts: 7`, `projectsIsStringArray: true`, `hasOpencode: false`.
+  - `mcp/` + `studio-brain/`: `python3 -W error::DeprecationWarning -m unittest mcp/tests/test_studio_tools.py -v` **5/5 PASS** in `0.466s` (`visual_signature_ms=18.17`, `peak_rss_mb=16.5`). Combined Peak RSS ≈ `102 MB` (`<< 1.2 GB`).
