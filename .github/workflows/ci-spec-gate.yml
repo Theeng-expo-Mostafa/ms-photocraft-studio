@@ -1,0 +1,191 @@
+name: CI Spec Gate
+
+on:
+  push:
+    branches:
+      - '[0-9][0-9][0-9]-*'
+      - 'feat/**'
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-spec-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  spec-and-quality-gate:
+    name: Spec, Hygiene, Studio Panel & Python MCP Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: studio-panel/package-lock.json
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 1. Secret, forbidden-file, ML-framework & SKILL.md audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+          import sys
+
+          errors = []
+
+          # 1a. Verify tracked files list has no forbidden files
+          tracked = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
+          forbidden_patterns = [
+              (re.compile(r"(^|/)\.env\.local$"), "Forbidden .env.local tracked in git"),
+              (re.compile(r"^PhotoCraftData/"), "Forbidden PhotoCraftData/ path tracked in git"),
+              (re.compile(r"\.token$"), "Forbidden *.token file tracked in git"),
+              (re.compile(r"higgsfield.*\.json$", re.IGNORECASE), "Forbidden higgsfield JSON tracked in git"),
+              (re.compile(r"(^|/)node_modules/"), "Forbidden node_modules/ tracked in git"),
+              (re.compile(r"^studio-panel/dist/"), "Forbidden studio-panel/dist/ tracked in git"),
+              (re.compile(r"^studio-brain/vector-memory/.*\.sqlite"), "Forbidden sqlite DB tracked in git"),
+          ]
+          for path in tracked:
+              for rx, msg in forbidden_patterns:
+                  if rx.search(path):
+                      errors.append(f"{msg}: {path}")
+
+          # 1b. Scan tracked text files for hardcoded API keys and forbidden ML imports
+          # Build prefixes dynamically so this workflow file never triggers itself.
+          key_prefixes = [
+              "sk" + "-ant-" + r"[A-Za-z0-9_-]{12,}",
+              "sk" + "-or-" + r"[A-Za-z0-9_-]{12,}",
+              "AI" + "za" + r"[0-9A-Za-z_-]{20,}",
+          ]
+          secret_rx = re.compile("|".join(key_prefixes))
+          ml_import_rx = re.compile(
+              r"^\s*(?:import|from)\s+(?:torch|tensorflow|jax)(?:\b|\.)",
+              re.MULTILINE,
+          )
+          skip_exts = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".ttf", ".otf", ".woff", ".woff2", ".atn", ".onnx", ".zip", ".pdf", ".exe", ".dll"}
+
+          for path in tracked:
+              _, ext = os.path.splitext(path)
+              if ext.lower() in skip_exts or not os.path.isfile(path):
+                  continue
+              try:
+                  with open(path, "r", encoding="utf-8", errors="ignore") as f:
+                      content = f.read()
+              except OSError as exc:
+                  errors.append(f"Could not read {path}: {exc}")
+                  continue
+
+              if path != ".github/workflows/ci-spec-gate.yml":
+                  if secret_rx.search(content):
+                      errors.append(f"Potential hardcoded API key detected in: {path}")
+
+              if ext.lower() == ".py":
+                  if ml_import_rx.search(content):
+                      errors.append(f"Forbidden heavy ML framework import (torch/tensorflow/jax) in: {path}")
+
+          # 1c. Verify SKILL.md strictly under 8192 bytes
+          skill_path = "skills/photocraft-studio/SKILL.md"
+          if not os.path.isfile(skill_path):
+              errors.append(f"Missing required file: {skill_path}")
+          else:
+              size = os.path.getsize(skill_path)
+              print(f"{skill_path}: {size} bytes (limit: < 8192)")
+              if size >= 8192:
+                  errors.append(f"{skill_path} is {size} bytes; must be strictly < 8192 bytes")
+
+          if errors:
+              print("::error::Hygiene audit failed:", file=sys.stderr)
+              for err in errors:
+                  print(f"  - {err}", file=sys.stderr)
+              sys.exit(1)
+
+          print("Hygiene, secret, ML-framework, and SKILL.md audit PASSED.")
+          PY
+
+      - name: 2. Strict 1:1 branch-to-spec check (numbered branches)
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            BRANCH_NAME="$HEAD_REF"
+          else
+            BRANCH_NAME="$REF_NAME"
+          fi
+          echo "Checking branch: ${BRANCH_NAME}"
+
+          if [[ "$BRANCH_NAME" =~ ^[0-9]{3}- ]]; then
+            SPEC_FILE="specs/${BRANCH_NAME}/spec.md"
+            if [[ ! -f "$SPEC_FILE" ]]; then
+              echo "::error::Missing required 1:1 spec file: ${SPEC_FILE}"
+              exit 1
+            fi
+            echo "Verified 1:1 spec match: ${SPEC_FILE}"
+          else
+            echo "Non-numbered branch (${BRANCH_NAME}); skipping 1:1 spec directory check."
+          fi
+
+      - name: 3. studio-panel typecheck, build & test
+        working-directory: studio-panel
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+
+          HAS_TYPECHECK=$(node -e 'const p=require("./package.json"); console.log(Boolean(p.scripts && p.scripts.typecheck));')
+          if [[ "$HAS_TYPECHECK" == "true" ]]; then
+            echo "Running npm run typecheck..."
+            npm run typecheck
+          else
+            echo "Running npx tsc --noEmit..."
+            npx tsc --noEmit
+          fi
+
+          echo "Running npm run build..."
+          npm run build
+
+          HAS_TEST=$(node -e 'const p=require("./package.json"); console.log(Boolean(p.scripts && p.scripts.test));')
+          if [[ "$HAS_TEST" == "true" ]]; then
+            echo "Running npm test..."
+            npm test
+          else
+            echo "No test script defined in studio-panel/package.json; skipping npm test."
+          fi
+
+      - name: 4. Python mcp & studio-brain compile + unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile mcp/server.py
+
+          mapfile -t EXTRA_PY < <(find mcp studio-brain -maxdepth 3 -type f -name '*.py' 2>/dev/null | sort || true)
+          if [[ "${#EXTRA_PY[@]}" -gt 0 ]]; then
+            echo "Compiling ${#EXTRA_PY[@]} Python files..."
+            python3 -m py_compile "${EXTRA_PY[@]}"
+          fi
+
+          if [[ -d "mcp/tests" ]] && find mcp/tests -maxdepth 2 -type f -name 'test_*.py' | grep -q .; then
+            echo "Running unittest discovery in mcp/tests..."
+            python3 -m unittest discover -s mcp/tests -v
+          else
+            echo "No test_*.py modules found in mcp/tests; skipping unittest discovery."
+          fi
