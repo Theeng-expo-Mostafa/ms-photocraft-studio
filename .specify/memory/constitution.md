@@ -51,6 +51,11 @@
   - Prefer non-destructive layers (adjustment layers, neutral gray `softLight` Dodge & Burn, layer masks, separated subject cutout + clean background).
   - Persist validated workflows via `save_learned_recipe()` and `sync_project_memory()`.
 
+### VI. Clean Architecture & Data-Intensive Engineering Discipline
+- **Bundled Engineering Skills:** Two core reference skills are committed directly into this repository across `skills/`, `.agents/skills/`, and `.claude/skills/` so every agent (`agy`, `claude`, `codex`, `opencode`, and CLI/Remote agents) can load and enforce them:
+  - **`clean-architecture`** *(mandatory priority for all Studio & Rust architecture)* — Enforce the Dependency Rule (dependencies point strictly inward toward domain/use-case policies), SOLID boundaries, acyclic crate/module graphs (DAG), Humble Objects (thin UI/HTTP/TCP/IPC adapters around testable core logic), plain boundary DTOs, compiler-enforced visibility, and segregated mutability across both `ms-photocraft-studio` (`mcp/`, `studio-panel/`, `custom/`) and the Rust `photocraft` workspace (`crates/*`, `apps/*`, `ms_studio_panel`).
+  - **`designing-data-intensive-applications`** — Apply DDIA invariants to persistence, SQLite/vector memory (`studio-brain/vector-memory/`), JSON/protocol schema evolution (backward/forward compatibility without stripping unknown fields), local HTTP/TCP/MCP retries & idempotency, monotonic timeouts, and avoiding uncoordinated dual writes.
+
 ---
 
 ## Governance
@@ -60,4 +65,4 @@
 - **Amendment Process:** Propose changes on a numbered Spec Kit branch (`<NNN-slug>`), update `spec.md`, pass `.github/workflows/ci-spec-gate.yml`, and merge via Pull Request.
 - **CI Enforcement:** Automated checks in `.github/workflows/ci-spec-gate.yml` verify secrets, forbidden files, `SKILL.md < 8,192` bytes, 1:1 numbered branch-to-spec mapping, `studio-panel` typecheck/build/test, and Python syntax/unit tests on every push to numbered/`feat/**` branches and PRs to `main`.
 
-**Version:** 1.0.0 | **Ratified:** 2026-12-26 | **Last Amended:** 2026-12-26
+**Version:** 1.1.0 | **Ratified:** 2026-12-26 | **Last Amended:** 2026-12-26
