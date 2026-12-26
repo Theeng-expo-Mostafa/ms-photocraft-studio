@@ -275,4 +275,3 @@ def validate_manifest_v1(doc: Any) -> tuple[bool, str]:
             return False, f"manifest duplicate file '{entry['file']}'"
         seen.add(low)
     return True, ""
-

@@ -869,4 +869,3 @@ export function validateWatchlistConfigV1(
     }),
   };
 }
-
