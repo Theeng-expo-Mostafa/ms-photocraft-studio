@@ -23,8 +23,24 @@ import time
 from pathlib import Path
 from typing import Any
 
-import requests
+try:
+    import requests  # type: ignore
+except ImportError:  # pragma: no cover
+    requests = None  # type: ignore
 from PIL import Image
+
+_MCP_DIR = Path(__file__).resolve().parent
+_REPO_DIR = _MCP_DIR.parent
+_BRAIN_IMPORT_DIR = _REPO_DIR / "studio-brain"
+for _p in (str(_MCP_DIR), str(_BRAIN_IMPORT_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from hybrid_memory import (  # noqa: E402
+    HybridMemoryEngine,
+    hex_palette_to_signature,
+)
+import studio_extensions  # noqa: E402
 
 # --------------------------------------------------------------------------- paths & env
 
@@ -51,6 +67,7 @@ PROJECT_SLUG_RE = re.compile(r"^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,79}$")
 _EMBED_LOCK = threading.Lock()
 _EMBED_MODEL: Any = None
 _DB_LOCK = threading.Lock()
+_HYBRID_MEMORY = HybridMemoryEngine(VECTOR_MEMORY_DB, VECTOR_MODELS_DIR, EMBED_MODEL_NAME, logger=log) if "log" in globals() else None
 
 PHOTOCRAFT_MODE = os.environ.get("PHOTOCRAFT_MODE", "auto" if os.name == "nt" else "live").strip().lower()
 CONTROL_HOST = os.environ.get("PHOTOCRAFT_CONTROL_HOST", "127.0.0.1")
@@ -1419,7 +1436,8 @@ def tool_init_design_project(args: dict[str, Any]) -> dict[str, Any]:
     palette = profiles.get(brand_profile) or {}
 
     proj_dir = _validate_project_slug(slug)
-    for sub in ("assets", "exports", "working"):
+    project_folders = ("01_Assets_Materials", "02_Reference", "03_Brand_Logo", "04_Exports")
+    for sub in project_folders:
         (proj_dir / sub).mkdir(parents=True, exist_ok=True)
 
     canvas_w, canvas_h = SAFE_ZONES[platform]["canvas"]
@@ -1462,6 +1480,10 @@ def tool_init_design_project(args: dict[str, Any]) -> dict[str, Any]:
         ])
 
     ignore_text = "\n".join([
+        "01_Assets_Materials/",
+        "02_Reference/",
+        "03_Brand_Logo/",
+        "04_Exports/",
         "assets/",
         "exports/",
         "working/",
@@ -1509,7 +1531,7 @@ def tool_init_design_project(args: dict[str, Any]) -> dict[str, Any]:
         "platform": platform,
         "brand_profile": brand_profile,
         "safe_zone": sz_info,
-        "folders": ["assets", "exports", "working"],
+        "folders": list(project_folders),
         "files_created": [
             str(proj_dir / "DESIGN.md"),
             str(proj_dir / "PROJECT_MAP.md"),
@@ -1864,59 +1886,20 @@ def tool_analyze_reference_image(args: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _get_hybrid_memory() -> HybridMemoryEngine:
+    global _HYBRID_MEMORY
+    if _HYBRID_MEMORY is None or _HYBRID_MEMORY.db_path != VECTOR_MEMORY_DB:
+        _HYBRID_MEMORY = HybridMemoryEngine(VECTOR_MEMORY_DB, VECTOR_MODELS_DIR, EMBED_MODEL_NAME, logger=log)
+    return _HYBRID_MEMORY
+
+
 def _get_embedding_model() -> Any:
-    """Singleton ONNX TextEmbedding session loaded once per process (zero torch/tf/jax)."""
-    global _EMBED_MODEL
-    if _EMBED_MODEL is not None:
-        return _EMBED_MODEL
-    with _EMBED_LOCK:
-        if _EMBED_MODEL is not None:
-            return _EMBED_MODEL
-        VECTOR_MODELS_DIR.mkdir(parents=True, exist_ok=True)
-        os.environ.setdefault("FASTEMBED_CACHE_PATH", str(VECTOR_MODELS_DIR))
-        from fastembed import TextEmbedding
-
-        log(f"loading singleton ONNX embedding model: {EMBED_MODEL_NAME} (cache={VECTOR_MODELS_DIR})")
-        _EMBED_MODEL = TextEmbedding(model_name=EMBED_MODEL_NAME, cache_dir=str(VECTOR_MODELS_DIR))
-        return _EMBED_MODEL
-
-
-def _embed_texts(texts: list[str]) -> Any:
-    import numpy as np
-
-    model = _get_embedding_model()
-    raw_vecs = list(model.embed(texts))
-    mat = np.asarray(raw_vecs, dtype=np.float32)
-    norms = np.linalg.norm(mat, axis=1, keepdims=True)
-    norms = np.where(norms == 0.0, 1.0, norms)
-    return mat / norms
+    """Backward-compatible wrapper: loads fastembed ONLY if cached locally."""
+    return _get_hybrid_memory()._try_get_local_embed_model()
 
 
 def _init_memory_db() -> sqlite3.Connection:
-    VECTOR_MEMORY_DIR.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(VECTOR_MEMORY_DB), timeout=15)
-    conn.row_factory = sqlite3.Row
-    conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS memories (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            kind TEXT NOT NULL DEFAULT 'note',
-            title TEXT NOT NULL DEFAULT '',
-            key_slug TEXT UNIQUE,
-            content TEXT NOT NULL,
-            tags_json TEXT NOT NULL DEFAULT '[]',
-            metadata_json TEXT NOT NULL DEFAULT '{}',
-            model_name TEXT NOT NULL,
-            dim INTEGER NOT NULL,
-            embedding BLOB NOT NULL,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        )
-        """
-    )
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_memories_kind ON memories(kind)")
-    conn.commit()
-    return conn
+    return _get_hybrid_memory().connect()
 
 
 def _recipe_to_memory_text(name: str, recipe: dict[str, Any]) -> str:
@@ -1941,74 +1924,31 @@ def _memory_upsert_entry(
     tags: list[str] | None = None,
     metadata: dict[str, Any] | None = None,
     key_slug: str | None = None,
+    visual_sig: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    clean_content = str(content or "").strip()
-    if not clean_content:
-        raise ValueError("content must be non-empty")
-    vec = _embed_texts([f"{title}\n{clean_content}".strip() if title else clean_content])[0]
-    blob = vec.tobytes()
-    dim = int(vec.shape[0])
-    ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    tags_json = json.dumps(list(tags or []), ensure_ascii=False)
-    meta_json = json.dumps(dict(metadata or {}), ensure_ascii=False)
-    slug_val = str(key_slug).strip() or None
-
-    with _DB_LOCK:
-        conn = _init_memory_db()
-        try:
-            if slug_val:
-                conn.execute(
-                    """
-                    INSERT INTO memories (kind, title, key_slug, content, tags_json, metadata_json, model_name, dim, embedding, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(key_slug) DO UPDATE SET
-                        kind=excluded.kind,
-                        title=excluded.title,
-                        content=excluded.content,
-                        tags_json=excluded.tags_json,
-                        metadata_json=excluded.metadata_json,
-                        model_name=excluded.model_name,
-                        dim=excluded.dim,
-                        embedding=excluded.embedding,
-                        updated_at=excluded.updated_at
-                    """,
-                    (kind, title, slug_val, clean_content, tags_json, meta_json, EMBED_MODEL_NAME, dim, blob, ts, ts),
-                )
-                row = conn.execute("SELECT id FROM memories WHERE key_slug = ?", (slug_val,)).fetchone()
-                entry_id = int(row["id"]) if row else 0
-            else:
-                cur = conn.execute(
-                    """
-                    INSERT INTO memories (kind, title, key_slug, content, tags_json, metadata_json, model_name, dim, embedding, created_at, updated_at)
-                    VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (kind, title, clean_content, tags_json, meta_json, EMBED_MODEL_NAME, dim, blob, ts, ts),
-                )
-                entry_id = int(cur.lastrowid or 0)
-            conn.commit()
-            total = int(conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0])
-        finally:
-            conn.close()
-
-    return {
-        "ok": True,
-        "id": entry_id,
-        "key_slug": slug_val,
-        "kind": kind,
-        "title": title,
-        "model": EMBED_MODEL_NAME,
-        "dim": dim,
-        "db_path": str(VECTOR_MEMORY_DB),
-        "total_entries": total,
-        "updated_at": ts,
-    }
+    return _get_hybrid_memory().upsert(
+        kind=kind,
+        title=title,
+        content=content,
+        tags=tags,
+        metadata=metadata,
+        key_slug=key_slug,
+        visual_sig=visual_sig,
+    )
 
 
 def _memory_reindex_brain() -> dict[str, Any]:
-    items: list[tuple[str, str, str, str, list[str], dict[str, Any]]] = []
+    items: list[tuple[str, str, str, str, list[str], dict[str, Any], dict[str, Any] | None]] = []
     db = load_recipes()
     for name, rec in (db.get("recipes") or {}).items():
         if isinstance(rec, dict):
+            defaults = rec.get("defaults") or {}
+            hex_colors = [
+                str(v)
+                for k, v in defaults.items()
+                if isinstance(v, str) and v.startswith("#") and len(v) == 7
+            ]
+            vis_sig = hex_palette_to_signature(hex_colors) if hex_colors else None
             items.append((
                 "recipe",
                 name,
@@ -2016,18 +1956,23 @@ def _memory_reindex_brain() -> dict[str, Any]:
                 _recipe_to_memory_text(name, rec),
                 ["recipe", "studio-brain"],
                 {"recipe_name": name},
+                vis_sig,
             ))
     profiles = _load_brand_profiles()
     for pname, prof in profiles.items():
         if isinstance(prof, dict):
             pal = prof.get("palette_60_30_10") or {}
+            p60 = str(pal.get("primary_60") or prof.get("canvas_background") or "#101418")
+            s30 = str(pal.get("secondary_30") or prof.get("secondary_text") or "#CBD5E1")
+            a10 = str(pal.get("accent_10") or prof.get("accent") or "#38BDF8")
+            sz_key = str(prof.get("default_safe_zone") or "ig_3_4")
+            cw, ch = SAFE_ZONES.get(sz_key, {}).get("canvas", (1080, 1440))
+            vis_sig = hex_palette_to_signature([p60, s30, a10], aspect_ratio=cw / max(1, ch))
             txt = (
                 f"Brand Profile: {pname} ({prof.get('label', pname)})\n"
-                f"Mode: {pal.get('mode', '')} | Safe Zone: {prof.get('default_safe_zone', '')} | "
+                f"Mode: {pal.get('mode', '')} | Safe Zone: {sz_key} | "
                 f"Arabic Font: {prof.get('arabic_font', '')}\n"
-                f"60/30/10 Palette: primary={pal.get('primary_60', prof.get('canvas_background'))}, "
-                f"secondary={pal.get('secondary_30', prof.get('secondary_text'))}, "
-                f"accent={pal.get('accent_10', prof.get('accent'))}"
+                f"60/30/10 Palette: primary={p60}, secondary={s30}, accent={a10}"
             )
             items.append((
                 "brand_profile",
@@ -2036,86 +1981,20 @@ def _memory_reindex_brain() -> dict[str, Any]:
                 txt,
                 ["brand", "palette", "60-30-10"],
                 {"profile_key": pname, "palette_60_30_10": pal},
+                vis_sig,
             ))
-    if not items:
-        return {"ok": True, "indexed": 0, "db_path": str(VECTOR_MEMORY_DB)}
-
-    vecs = _embed_texts([f"{t}\n{c}" for _, t, _, c, _, _ in items])
-    ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    with _DB_LOCK:
-        conn = _init_memory_db()
-        try:
-            for (kind, title, slug_val, content, tags, meta), vec in zip(items, vecs):
-                conn.execute(
-                    """
-                    INSERT INTO memories (kind, title, key_slug, content, tags_json, metadata_json, model_name, dim, embedding, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(key_slug) DO UPDATE SET
-                        kind=excluded.kind,
-                        title=excluded.title,
-                        content=excluded.content,
-                        tags_json=excluded.tags_json,
-                        metadata_json=excluded.metadata_json,
-                        model_name=excluded.model_name,
-                        dim=excluded.dim,
-                        embedding=excluded.embedding,
-                        updated_at=excluded.updated_at
-                    """,
-                    (
-                        kind,
-                        title,
-                        slug_val,
-                        content,
-                        json.dumps(tags, ensure_ascii=False),
-                        json.dumps(meta, ensure_ascii=False),
-                        EMBED_MODEL_NAME,
-                        int(vec.shape[0]),
-                        vec.tobytes(),
-                        ts,
-                        ts,
-                    ),
-                )
-            conn.commit()
-            total = int(conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0])
-        finally:
-            conn.close()
-    return {
-        "ok": True,
-        "indexed": len(items),
-        "total_entries": total,
-        "model": EMBED_MODEL_NAME,
-        "db_path": str(VECTOR_MEMORY_DB),
-    }
+    return _get_hybrid_memory().bulk_upsert(items)
 
 
 def tool_memory_search_and_learn(args: dict[str, Any]) -> dict[str, Any]:
-    import numpy as np
-
+    mem = _get_hybrid_memory()
     action = str(args.get("action") or "search").strip().lower()
     raw_q = args.get("query_or_entry")
     top_k = max(1, min(30, int(args.get("top_k", 5))))
     kind_filter = str(args.get("kind") or "").strip().lower()
 
     if action == "stats":
-        with _DB_LOCK:
-            conn = _init_memory_db()
-            try:
-                total = int(conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0])
-                by_kind = {
-                    str(r["kind"]): int(r["cnt"])
-                    for r in conn.execute("SELECT kind, COUNT(*) AS cnt FROM memories GROUP BY kind").fetchall()
-                }
-            finally:
-                conn.close()
-        return {
-            "ok": True,
-            "action": "stats",
-            "db_path": str(VECTOR_MEMORY_DB),
-            "model": EMBED_MODEL_NAME,
-            "singleton_loaded": _EMBED_MODEL is not None,
-            "total_entries": total,
-            "by_kind": by_kind,
-        }
+        return mem.stats()
 
     if action in ("reindex_recipes", "reindex"):
         res = _memory_reindex_brain()
@@ -2123,56 +2002,10 @@ def tool_memory_search_and_learn(args: dict[str, Any]) -> dict[str, Any]:
         return res
 
     if action == "list":
-        with _DB_LOCK:
-            conn = _init_memory_db()
-            try:
-                if kind_filter:
-                    rows = conn.execute(
-                        "SELECT id, kind, title, key_slug, content, tags_json, metadata_json, updated_at FROM memories WHERE kind = ? ORDER BY updated_at DESC LIMIT ?",
-                        (kind_filter, top_k),
-                    ).fetchall()
-                else:
-                    rows = conn.execute(
-                        "SELECT id, kind, title, key_slug, content, tags_json, metadata_json, updated_at FROM memories ORDER BY updated_at DESC LIMIT ?",
-                        (top_k,),
-                    ).fetchall()
-            finally:
-                conn.close()
-        return {
-            "ok": True,
-            "action": "list",
-            "db_path": str(VECTOR_MEMORY_DB),
-            "results": [
-                {
-                    "id": int(r["id"]),
-                    "kind": r["kind"],
-                    "title": r["title"],
-                    "key_slug": r["key_slug"],
-                    "content": r["content"][:500],
-                    "tags": json.loads(r["tags_json"] or "[]"),
-                    "metadata": json.loads(r["metadata_json"] or "{}"),
-                    "updated_at": r["updated_at"],
-                }
-                for r in rows
-            ],
-        }
+        return mem.list_entries(top_k=top_k, kind_filter=kind_filter)
 
     if action == "delete":
-        target = str(raw_q or "").strip()
-        if not target:
-            raise ValueError("query_or_entry (id or key_slug) is required for delete")
-        with _DB_LOCK:
-            conn = _init_memory_db()
-            try:
-                if target.isdigit():
-                    cur = conn.execute("DELETE FROM memories WHERE id = ?", (int(target),))
-                else:
-                    cur = conn.execute("DELETE FROM memories WHERE key_slug = ?", (target,))
-                conn.commit()
-                deleted = int(cur.rowcount)
-            finally:
-                conn.close()
-        return {"ok": True, "action": "delete", "deleted": deleted, "target": target}
+        return mem.delete(str(raw_q or "").strip())
 
     if action in ("learn", "add", "upsert", "save"):
         if isinstance(raw_q, dict):
@@ -2182,6 +2015,7 @@ def tool_memory_search_and_learn(args: dict[str, Any]) -> dict[str, Any]:
             tags = raw_q.get("tags") if isinstance(raw_q.get("tags"), list) else (args.get("tags") or [])
             metadata = raw_q.get("metadata") if isinstance(raw_q.get("metadata"), dict) else (args.get("metadata") or {})
             key_slug = str(raw_q.get("key_slug") or args.get("key_slug") or "").strip() or None
+            vis_sig = raw_q.get("visual_sig") if isinstance(raw_q.get("visual_sig"), dict) else None
         else:
             content = str(raw_q or "").strip()
             title = str(args.get("title") or content[:64]).strip()
@@ -2189,7 +2023,16 @@ def tool_memory_search_and_learn(args: dict[str, Any]) -> dict[str, Any]:
             tags = args.get("tags") if isinstance(args.get("tags"), list) else []
             metadata = args.get("metadata") if isinstance(args.get("metadata"), dict) else {}
             key_slug = str(args.get("key_slug") or "").strip() or None
-        res = _memory_upsert_entry(kind=kind, title=title, content=content, tags=tags, metadata=metadata, key_slug=key_slug)
+            vis_sig = args.get("visual_sig") if isinstance(args.get("visual_sig"), dict) else None
+        res = mem.upsert(
+            kind=kind,
+            title=title,
+            content=content,
+            tags=tags,
+            metadata=metadata,
+            key_slug=key_slug,
+            visual_sig=vis_sig,
+        )
         res["action"] = "learn"
         return res
 
@@ -2197,66 +2040,182 @@ def tool_memory_search_and_learn(args: dict[str, Any]) -> dict[str, Any]:
         query = str(raw_q.get("query") if isinstance(raw_q, dict) else (raw_q or "")).strip()
         if not query:
             raise ValueError("query_or_entry must be a non-empty search string")
-
-        with _DB_LOCK:
-            conn = _init_memory_db()
-            try:
-                total_rows = int(conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0])
-            finally:
-                conn.close()
-        if total_rows == 0:
+        if mem.stats().get("total_entries", 0) == 0:
             _memory_reindex_brain()
-
-        q_vec = _embed_texts([query])[0]
-        q_dim = int(q_vec.shape[0])
-
-        with _DB_LOCK:
-            conn = _init_memory_db()
-            try:
-                if kind_filter:
-                    rows = conn.execute(
-                        "SELECT id, kind, title, key_slug, content, tags_json, metadata_json, dim, embedding, updated_at FROM memories WHERE kind = ? AND dim = ?",
-                        (kind_filter, q_dim),
-                    ).fetchall()
-                else:
-                    rows = conn.execute(
-                        "SELECT id, kind, title, key_slug, content, tags_json, metadata_json, dim, embedding, updated_at FROM memories WHERE dim = ?",
-                        (q_dim,),
-                    ).fetchall()
-            finally:
-                conn.close()
-
-        if not rows:
-            return {"ok": True, "action": "search", "query": query, "model": EMBED_MODEL_NAME, "results": []}
-
-        mat = np.vstack([np.frombuffer(r["embedding"], dtype=np.float32) for r in rows])
-        scores = mat @ q_vec
-        order = np.argsort(scores)[::-1][:top_k]
-        results = []
-        for idx in order:
-            r = rows[int(idx)]
-            results.append({
-                "id": int(r["id"]),
-                "score": round(float(scores[int(idx)]), 4),
-                "kind": r["kind"],
-                "title": r["title"],
-                "key_slug": r["key_slug"],
-                "content": r["content"][:500],
-                "tags": json.loads(r["tags_json"] or "[]"),
-                "metadata": json.loads(r["metadata_json"] or "{}"),
-                "updated_at": r["updated_at"],
-            })
-        return {
-            "ok": True,
-            "action": "search",
-            "query": query,
-            "model": EMBED_MODEL_NAME,
-            "db_path": str(VECTOR_MEMORY_DB),
-            "singleton_loaded": _EMBED_MODEL is not None,
-            "results": results,
-        }
+        return mem.search(query=query, top_k=top_k, kind_filter=kind_filter)
 
     raise ValueError(f"Unknown action '{action}'. Use one of: search, learn, list, delete, reindex_recipes, stats")
+
+
+# --------------------------------------------------------------------------- Phase 2.4 Studio Tools
+
+
+def tool_search_free_assets(args: dict[str, Any]) -> dict[str, Any]:
+    return studio_extensions.search_free_assets(
+        query=str(args.get("query") or ""),
+        category=str(args.get("category") or "all"),
+        source=str(args.get("source") or "all"),
+        limit=int(args.get("limit", 12)),
+        data_dir=DATA_DIR,
+    )
+
+
+def tool_insert_asset_layer(args: dict[str, Any]) -> dict[str, Any]:
+    url_or_path = str(args.get("url_or_path") or "").strip()
+    layer_name = str(args.get("layer_name") or "").strip()
+    auto_cutout = bool(args.get("auto_cutout", False))
+    assets_dir = ROOT / "assets_library"
+
+    resolved = studio_extensions.download_or_resolve_asset(url_or_path, assets_dir=assets_dir, root_dir=ROOT)
+    asset_path = Path(resolved["path"])
+    cutout_info: dict[str, Any] = {"applied": False}
+    if auto_cutout and asset_path.suffix.lower() != ".svg":
+        isnet_path = ROOT / "mobde3" / "models" / "isnet-general-use.onnx"
+        cutout_out = assets_dir / f"{asset_path.stem}_cutout.png"
+        cutout_info = studio_extensions.try_isnet_cutout(asset_path, cutout_out, model_path=isnet_path)
+        if cutout_info.get("applied"):
+            asset_path = cutout_out
+
+    effective_name = layer_name or asset_path.stem
+    inserted_via = "staged"
+    engine_result: Any = None
+    try:
+        if _probe_live()["reachable"] or _resolve_headless_cli() is not None:
+            engine_result = _client_call(
+                "engine.execute",
+                {"command": "file.placeEmbedded", "args": {"path": str(asset_path), "name": effective_name}},
+            )
+            inserted_via = "headless" if _use_headless() else "live"
+    except Exception as exc:
+        engine_result = {"warning": str(exc)}
+
+    return {
+        "ok": True,
+        "layer_name": effective_name,
+        "path": str(asset_path),
+        "downloaded": resolved["downloaded"],
+        "bytes": resolved["bytes"],
+        "format": resolved["format"],
+        "auto_cutout": cutout_info,
+        "inserted_via": inserted_via,
+        "engine_result": engine_result,
+    }
+
+
+def tool_remove_masked_object(args: dict[str, Any]) -> dict[str, Any]:
+    raw_img = str(args.get("image_path") or "").strip()
+    raw_mask = str(args.get("mask_path") or "").strip()
+    mode = str(args.get("mode") or "auto").strip().lower()
+    if not raw_img or not raw_mask:
+        raise ValueError("Both image_path and mask_path are required (paths inside PHOTOCRAFT_ROOT).")
+    img_path = ensure_inside_root(raw_img)
+    mask_path = ensure_inside_root(raw_mask)
+    out_raw = str(args.get("output_path") or "").strip()
+    if out_raw:
+        out_path = ensure_inside_root(out_raw)
+    else:
+        out_path = img_path.with_name(f"{img_path.stem}_inpainted.png")
+    lama_model = ROOT / "mobde3" / "models" / "lama_fp32.onnx"
+    return studio_extensions.run_object_removal(
+        image_path=img_path,
+        mask_path=mask_path,
+        output_path=out_path,
+        mode=mode,
+        lama_model_path=lama_model,
+    )
+
+
+def tool_match_reference_memory(args: dict[str, Any]) -> dict[str, Any]:
+    image_input = str(args.get("image_path_or_b64") or "").strip()
+    top_k = max(1, min(15, int(args.get("top_k", 3))))
+    if not image_input:
+        raise ValueError("image_path_or_b64 is required")
+    # If it looks like a local path, enforce containment inside ROOT.
+    if len(image_input) < 512 and not image_input.lower().startswith("data:image/"):
+        maybe_path = Path(image_input)
+        if maybe_path.exists() or ("/" in image_input or "\\" in image_input):
+            image_input = str(ensure_inside_root(image_input))
+    mem = _get_hybrid_memory()
+    if mem.stats().get("visual_signatures", 0) == 0:
+        _memory_reindex_brain()
+    return mem.match_visual(image_input, top_k=top_k)
+
+
+def tool_build_carousel_deck(args: dict[str, Any]) -> dict[str, Any]:
+    slug = str(args.get("slug") or "").strip()
+    slides = args.get("slides") or []
+    platform = str(args.get("platform") or "ig_3_4").strip()
+    brand_profile = str(args.get("brand_profile") or "dark_emerald_neon").strip()
+    if not slug:
+        raise ValueError("slug is required")
+    if not isinstance(slides, list) or not slides:
+        raise ValueError("slides must be a non-empty list of slide objects")
+    if platform not in SAFE_ZONES:
+        raise ValueError(f"Unknown platform '{platform}'. Use one of: {', '.join(SAFE_ZONES)}")
+
+    profiles = _load_brand_profiles()
+    palette = profiles.get(brand_profile) or {}
+    p60 = palette.get("palette_60_30_10") or {}
+    canvas_w, canvas_h = SAFE_ZONES[platform]["canvas"]
+    sz_info = compute_safe_zone_info(platform, canvas_w, canvas_h)
+    safe_x, safe_y, safe_w, safe_h = sz_info["box"]
+
+    proj_dir = _validate_project_slug(slug)
+    exports_dir = proj_dir / "04_Exports" / "carousel"
+    exports_dir.mkdir(parents=True, exist_ok=True)
+
+    # Enforce 1-2 fonts max across the entire deck.
+    headline_font = str(palette.get("arabic_font") or "IBM Plex Sans Arabic")
+    body_font = str(palette.get("body_font") or headline_font)
+    total = len(slides)
+    built_slides: list[dict[str, Any]] = []
+    for idx, slide in enumerate(slides, start=1):
+        if not isinstance(slide, dict):
+            continue
+        headline = str(slide.get("headline") or f"Slide {idx}").strip()
+        body = str(slide.get("body") or "").strip()
+        cta = str(slide.get("cta") or "").strip()
+        is_rtl = has_arabic(headline) or has_arabic(body)
+        built_slides.append({
+            "index": idx,
+            "label": f"{idx:02d}/{total:02d}",
+            "headline": headline,
+            "body": body,
+            "cta": cta,
+            "direction": "rtl" if is_rtl else "ltr",
+            "language": "ar" if is_rtl else "en",
+            "fonts": {"headline": headline_font, "body": body_font},
+            "palette_60_30_10": {
+                "primary_60": p60.get("primary_60", palette.get("canvas_background", "#0A0F14")),
+                "secondary_30": p60.get("secondary_30", palette.get("secondary_text", "#CBD5E1")),
+                "accent_10": p60.get("accent_10", palette.get("accent", "#38BDF8")),
+            },
+            "grid_anchors": {
+                "safe_zone_box": [safe_x, safe_y, safe_w, safe_h],
+                "logo_anchor": [safe_x, safe_y],
+                "slide_counter_anchor": [safe_x + safe_w - 80, safe_y],
+                "headline_anchor": [safe_x, safe_y + int(safe_h * 0.28)],
+                "body_anchor": [safe_x, safe_y + int(safe_h * 0.50)],
+                "footer_anchor": [safe_x, safe_y + safe_h - 48],
+            },
+        })
+
+    manifest = {
+        "ok": True,
+        "slug": slug,
+        "platform": platform,
+        "canvas": [canvas_w, canvas_h],
+        "brand_profile": brand_profile,
+        "safe_zone": sz_info,
+        "font_pair": [headline_font, body_font] if body_font != headline_font else [headline_font],
+        "slide_count": len(built_slides),
+        "slides": built_slides,
+        "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    manifest_path = exports_dir / "carousel_manifest.json"
+    atomic_write_json(manifest_path, manifest)
+    manifest["manifest_path"] = str(manifest_path)
+    return manifest
 
 
 def _summarize_lessons_log(max_chars: int = 1200) -> str:
@@ -2575,7 +2534,7 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "init_design_project",
-        "description": "Create an isolated design project folder under PHOTOCRAFT_ROOT/projects/<slug>/ with assets/, exports/, working/, DESIGN.md, PROJECT_MAP.md, PROJECT_MEMORY.md, .graphifyignore, and project_state.yaml.",
+        "description": "Create an isolated design project folder under PHOTOCRAFT_ROOT/projects/<slug>/ with 01_Assets_Materials/, 02_Reference/, 03_Brand_Logo/, 04_Exports/, DESIGN.md, PROJECT_MAP.md, PROJECT_MEMORY.md, .graphifyignore, and project_state.yaml.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -2654,6 +2613,73 @@ TOOLS: list[dict[str, Any]] = [
             "required": ["task"],
         },
     },
+    {
+        "name": "search_free_assets",
+        "description": "Search free design assets across keyless Iconify (SVG icons) and Openverse (CC photos/backgrounds), plus optional free-key Pexels and Pixabay configured in PhotoCraftData/.env.local or env.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Search keywords."},
+                "category": {"type": "string", "enum": ["all", "icon", "photo", "background"], "default": "all"},
+                "source": {"type": "string", "enum": ["all", "iconify", "openverse", "pexels", "pixabay"], "default": "all"},
+                "limit": {"type": "integer", "default": 12, "minimum": 1, "maximum": 50},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "insert_asset_layer",
+        "description": "Safely download an HTTP(S) asset into assets_library/ (sanitized filename, path-traversal safe) or resolve a local file inside PHOTOCRAFT_ROOT, optionally run offline IS-Net cutout, and insert it as a PhotoCraft layer.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "url_or_path": {"type": "string", "description": "Asset HTTP(S) URL or local path inside PHOTOCRAFT_ROOT."},
+                "layer_name": {"type": "string", "default": ""},
+                "auto_cutout": {"type": "boolean", "default": False},
+            },
+            "required": ["url_or_path"],
+        },
+    },
+    {
+        "name": "remove_masked_object",
+        "description": "Remove a masked object using mobde3/models/lama_fp32.onnx via onnxruntime/DirectML (zero PyTorch), with automatic lightweight OpenCV/PIL fast-inpaint fallback.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "image_path": {"type": "string", "description": "Source image path inside PHOTOCRAFT_ROOT."},
+                "mask_path": {"type": "string", "description": "Binary mask path inside PHOTOCRAFT_ROOT (white = remove)."},
+                "output_path": {"type": "string", "default": ""},
+                "mode": {"type": "string", "enum": ["auto", "lama-onnx", "fast-inpaint"], "default": "auto"},
+            },
+            "required": ["image_path", "mask_path"],
+        },
+    },
+    {
+        "name": "match_reference_memory",
+        "description": "Match a reference image (path inside PHOTOCRAFT_ROOT or base64) against past recipes, references, and brand profiles using the offline-safe hybrid memory visual signature (<20 ms, PIL/numpy only).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "image_path_or_b64": {"type": "string", "description": "Image file path or base64 string (optional data URL prefix)."},
+                "top_k": {"type": "integer", "default": 3, "minimum": 1, "maximum": 15},
+            },
+            "required": ["image_path_or_b64"],
+        },
+    },
+    {
+        "name": "build_carousel_deck",
+        "description": "Build a multi-slide brand-consistent carousel manifest enforcing safe zones, 60/30/10 palette, 1-2 font pair max, RTL Arabic detection, slide numbering, and fixed grid anchors.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "slug": {"type": "string", "description": "Project slug under projects/<slug>/."},
+                "slides": {"type": "array", "items": {"type": "object"}, "description": "List of {headline, body, cta} slide specs."},
+                "platform": {"type": "string", "enum": ["ig_3_4", "ig_4_5", "reel_9_16", "yt_16_9"], "default": "ig_3_4"},
+                "brand_profile": {"type": "string", "default": "dark_emerald_neon"},
+            },
+            "required": ["slug", "slides"],
+        },
+    },
 ]
 
 HANDLERS = {
@@ -2674,6 +2700,11 @@ HANDLERS = {
     "analyze_reference_image": tool_analyze_reference_image,
     "memory_search_and_learn": tool_memory_search_and_learn,
     "studio_preflight": tool_studio_preflight,
+    "search_free_assets": tool_search_free_assets,
+    "insert_asset_layer": tool_insert_asset_layer,
+    "remove_masked_object": tool_remove_masked_object,
+    "match_reference_memory": tool_match_reference_memory,
+    "build_carousel_deck": tool_build_carousel_deck,
 }
 
 

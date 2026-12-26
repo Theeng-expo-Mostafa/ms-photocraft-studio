@@ -3,64 +3,50 @@
 > Read this file first when resuming in a new session or cloud agent. Keep internal files in English; reply to the owner (Mostafa) in Arabic / Egyptian Arabic.
 
 ## 1. Repository & Fork Topology
-- **Active studio repo (read/write):** `https://github.com/Theeng-expo-Mostafa/ms-photocraft-studio` (`main`)
-  - Latest prior commit before this handoff: `f6f4b23` (`feat(windows): add scoped auto-shutdown watcher and AGENT_HANDOFF.md`)
-  - Previous milestone: record native desktop `MS Studio Panel` (`photocraft` branch `feat/ms-studio-panel` @ `835d90c02`) and cloud Windows build workflow
+- **Active studio repo (read/write):** `https://github.com/Theeng-expo-Mostafa/ms-photocraft-studio` (`feat/rust-first-claude-harness` active work branch; base `main` unchanged until merged)
 - **Rust core fork (`theeng-expo-mostafa/photocraft`):** `https://github.com/Theeng-expo-Mostafa/photocraft`
   - `main`: **untouched** (`286535521`, kept clean for upstream Sync fork)
-  - Previous panel branch: **`feat/ms-studio-panel`** (latest commit **`835d90c02`**, panel commit **`a4cd849e1`**)
-  - Builds Windows `MS-PhotoCraft.exe` via `.github/workflows/build-ms-photocraft.yml` (`workflow_dispatch`, `windows-latest` 16 GB RAM runner). Never run `cargo build --release -p photocraft` locally on 2 GB RAM remotes.
+  - Active native panel branch: **`feat/ms-studio-panel-audit-cli`** (`3f7b780c2f`+; CI trigger `d8fc1f3de` running `.github/workflows/build-ms-photocraft.yml` on `windows-latest` 16 GB RAM runner). Never run `cargo build --release -p photocraft` locally on 2 GB RAM remotes.
+- **Automatic Transport:** Defaults to `PHOTOCRAFT_MODE=auto`. Uses live TCP when `127.0.0.1:7878` responds within 250 ms, otherwise uses one-shot CLI (`PHOTOCRAFT_CLI`, `photocraft-cli.exe`, or `.local-bin/bin/photocraft-cli` under `PHOTOCRAFT_ROOT`). Check `studio_preflight.runtime.effective_mode` and `cli_available`.
 
-- Windows defaults to `PHOTOCRAFT_MODE=auto`. Use live TCP when 127.0.0.1:7878 responds within 250 ms, otherwise use the one-shot CLI (`PHOTOCRAFT_CLI`, then `photocraft-cli.exe`, then `.local-bin/bin/photocraft-cli` under `PHOTOCRAFT_ROOT`). Check `studio_preflight.runtime.effective_mode` and `cli_available`. Rust fork build branch: `feat/ms-studio-panel-audit-cli`.
-
-## 2. Verified Current State (`0.24.6`)
-- **Native Desktop Panel (`feat/ms-studio-panel` @ `835d90c02`):**
-  - Clean MIT/Apache-2.0 right-hand dockable `MS Studio Panel` (`crates/ui-egui/src/panels/ms_studio_panel.rs` + `arabic.rs`, `models.rs`, `http_worker.rs`, `ui_tabs.rs`).
-  - Zero Mobde3 / Arabian AI School logos or assets.
-  - Open-source Arabic UI font fallback (`CRAFT_FONT_STORE` -> sibling `fonts/` -> OS fallback) + contextual Arabic shaping (Lam-Alef ligatures + RTL/LTR mixed line reordering; `3/3` unit tests passed).
-  - Non-blocking `std::net::TcpStream` + `std::sync::mpsc` HTTP worker wired to `http://127.0.0.1:8080` (verified live schemas: `local-studio`, `recipe_name`, `atn_file`/`set_name`, `font`/`weight`, `/api/taste/learn` `steps`).
-  - 4 Arabic tabs: Chat & Agent (`DESIGN.md`, Reference forensics, Save Taste), Tools & Recipes (dynamic `/api/brain`), Palettes & Fonts (`60/30/10` + Arabic fonts), Settings & Connection (`8080`/`7878` probes + SDK presets).
-  - Keeps `--control 7878`, `--control-token-file`, `portable.txt`, `CRAFT_FONT_STORE`, and `scripts/studio-watcher.ps1` lifecycle intact.
-  - Verified: `cargo fmt --check` PASS, `cargo check -p photocraft-ui-egui -j 1` PASS (0 errors, 0 warnings in `49.98s`).
-- **MCP Server (`mcp/server.py`, `v1.2.0`) — 17 Tools / 29 Protocol Methods:**
-  1. `get_state`
-  2. `get_preview`
-  3. `search_fonts`
-  4. `install_font`
-  5. `add_styled_text_layer`
-  6. `photocraft_list_commands`
-  7. `photocraft_call`
-  8. `open_file`
-  9. `save_document`
-  10. `run_action`
-  11. `run_recipe`
-  12. `save_learned_recipe`
-  13. `init_design_project`
-  14. `sync_project_memory`
-  15. `analyze_reference_image`
-  16. `memory_search_and_learn`
-  17. `studio_preflight` *(mandatory Step #1 before design work)*
-- **Recipes (`studio-brain/learned_recipes.json`) — 11 Recipes:**
-  `social_arabic_card`, `yt_thumbnail_headline`, `brand_carousel_slide_3_4`, `product_ad_2layer`, `subject_cutout_offline`, `text_behind_subject_template`, `cinematic_color_grade`, `portrait_retouch_base`, `watermark_stamp`, `social_resize_export`, `separate_subject_and_clean_bg`.
-- **Brand Profiles:** `16` `60/30/10` palettes in `studio-brain/brand_profiles.json`.
-- **Actions:** `4` MIT/BSD `.atn` sets in `studio-brain/actions/` (`Frequency-Separation.atn` must load with `set_name="FS"` for `FS8-Auto`).
-- **Fonts (`CRAFT_FONT_STORE`):** `7` Arabic `.ttf` files (`IBM Plex Sans Arabic`, `Tajawal`, `Amiri`, `Lalezar`).
-- **Multi-Provider Helper:** `custom/mobde3_custom_helper.py` + secret-free `custom/mobde3_providers.json` (`higgsfield` / `n8n` / `gemini` / `comfyui`; `pexels` / `unsplash` / `local_assets`; ONNX fallback to `isnet-general-use.onnx`). Original `mobde3/mobde3_photo_helper.py` stays unmodified (`--vanilla` rollback).
-- **Windows Launch & Auto-Shutdown:**
-  - `launch-studio-silent.vbs` -> `launch-photocraft-mcp.bat` -> hidden `scripts/studio-watcher.ps1`
-  - Flags preserved: `--ms`, `--mobde3`, `--vanilla`, `--no-panel`, `--panel`
-  - Duplicate port-8080 check active; when PhotoCraft exits (`Wait-Process`), the watcher stops **only** the `studio-panel` `node.exe` PID it launched and its descendant `python.exe` (`mcp/server.py`).
-- **Panel UI:** Arabic RTL `studio-panel/` on `http://localhost:8080` (`8` SDK presets, auto-preflight injection, chat JSON/MD export/import & project persistence).
+## 2. Verified Current State (Studio v2 — Rust-First + Hybrid Claude Harness)
+- **Native Desktop Panel (`feat/ms-studio-panel-audit-cli` @ `3f7b780c2f`+):**
+  - Clean MIT/Apache-2.0 right-hand dockable 5-tab `MS Studio Panel` (`Chat`, `Assets`, `Recipes`, `Palettes`, `Settings`) in `crates/ui-egui/src/panels/ms_studio_panel/` (`arabic.rs`, `models.rs`, `http_worker.rs`, `ui_tabs.rs`).
+  - Zero Mobde3 / Arabian AI School logos or assets; open-source Arabic UI font fallback + contextual RTL shaping; non-blocking `std::net::TcpStream` worker wired to `http://127.0.0.1:8080`.
+- **Rust-First Backend & Hybrid Harness (`studio-panel/`, `v2.0.0`):**
+  - Legacy React/Vite web frontend (`src/`, `index.html`, `vite.config.ts`, `tsconfig.json`), PhotoCraft Web `/photocraft/` iframe serving, and `@opencode-ai/sdk` completely removed (`12` files, `8` npm packages removed).
+  - Lean Express 5/TS backend listening on `http://127.0.0.1:8080` (`GET /` returns minimal JSON status) matching all native Rust 5-tab panel v2 endpoints, including contract fixes (`GET /api/brain` `projects: string[]`, `POST /api/chat` `preflightSummary: string`).
+  - **Main Brain (`@anthropic-ai/claude-agent-sdk` `server/claudeHarness.ts`):**
+    - 4 switchable profiles: `opencode-go` (**DEFAULT**, `glm-5.3` / `kimi-k3.1-pro` / `hy4-flash`), `opencode-console`, `openrouter`, `local-claude` (`settingSources: ["user","project","local"]` + optional `CLAUDE_CODE_EXECUTABLE`).
+    - Always spreads `{ ...process.env, ...profileEnv }`, clears `ANTHROPIC_API_KEY: ""` on proxy profiles, never appends `/v1/messages` to `ANTHROPIC_BASE_URL`, enforces `maxTurns` (`16`) & `maxBudgetUsd` (`0.75`).
+    - Strict graphic designer sandbox: loads `studio-brain/DESIGNER_AGENT.md`, `disallowedTools: ["Bash","Edit","Write","NotebookEdit"]`, `allowedTools` includes `"Agent"`, `mcp__photocraft__*`, `mcp__vercel-subagents__*`, and enabled external MCPs/plugins.
+    - Native Claude subagents (`canvas-ops`, `assets-hunter`, `qa-auditor`) on `model: "haiku"`.
+    - Permanent hooks: `PreToolUse` (path traversal + `.env.local`/secrets block + mandatory `studio_preflight`), `PostToolUse` (logs tool sequences for Save Taste & Recipe), `Stop` (requires `get_preview` QA after multi-step edits).
+  - **Vercel AI Subagent Bridge (`server/vercelSubagents.ts`):**
+    - In-process `createSdkMcpServer({ name: "vercel-subagents" })` exposing `vercel_fast_router`, `vercel_vision_forensics`, and `vercel_qa_reviewer` (`ai` v7, retry cap `<= 2`, supports `Jev`, OpenRouter free `perplexity/decider-flash-v1.3:free` / `scaledown/toolcall:free` / `nvidia/nemotron-3.5-super-vl:free`, and `gemini-3.5-flash-lite` / `gemini-helium`).
+  - **External MCP & Secrets & Plugins:**
+    - `server/mcpManager.ts`: built-in `photocraft` (`stdio`) + user-managed external `stdio`/`http` MCPs in `PhotoCraftData/external-mcp-servers.json` (partial `{ id, enabled }` toggle; `photocraft` protected from deletion).
+    - `server/secretsStore.ts`: loopback-only `GET /api/settings/secrets` (masked only) and `POST /api/settings/secrets` writing allowlisted keys solely to `PhotoCraftData/.env.local`.
+    - `server/pluginsManager.ts`: lists/toggles local Claude Agent SDK plugins in `PHOTOCRAFT_ROOT/plugins/`.
+  - **Verified (`studio-panel/`):** `npm run typecheck` PASS, `npm run build` PASS, `npm test` **14/14 PASS**, live E2E against `mcp/server.py` connected **22 tools** (`rssMb: 85.7`).
+- **MCP Server (`mcp/server.py` + `mcp/studio_extensions.py`) — 22 Tools:**
+  - Original 17: `get_state`, `get_preview`, `search_fonts`, `install_font`, `add_styled_text_layer`, `photocraft_list_commands`, `photocraft_call`, `open_file`, `save_document`, `run_action`, `run_recipe`, `save_learned_recipe`, `init_design_project` (now scaffolds `01_Assets_Materials`, `02_Reference`, `03_Brand_Logo`, `04_Exports`), `sync_project_memory`, `analyze_reference_image`, `memory_search_and_learn`, `studio_preflight` *(mandatory Step #1)*.
+  - New 5: `search_free_assets` (Iconify/Openverse keyless + optional Pexels/Pixabay), `insert_asset_layer` (safe download to `assets_library/`, optional offline IS-Net cutout), `remove_masked_object` (`lama_fp32.onnx` via DirectML/`onnxruntime` + OpenCV/PIL fallback), `match_reference_memory` (offline visual signature match), `build_carousel_deck` (multi-slide brand-consistent carousel manifest).
+- **Offline-Safe Hybrid Memory & Designer Constitution (`studio-brain/`):**
+  - `studio-brain/hybrid_memory.py`: local-cache-only `fastembed` check (never crashes offline), SQLite FTS5 + pure-Python TF-IDF fallback, lightweight PIL visual signature (`18.17 ms`).
+  - `studio-brain/DESIGNER_AGENT.md`: 3 entry modes, 8-axis forensics + 3-point anti-copy, 4-rule brand consistency (`60/30/10`, 1-2 fonts, uniform grading, Grid Anchors), platform safe zones, 2-layer Arabic RTL typography, visual review loop, program-only mindset.
+  - **Verified (`mcp/tests/test_studio_tools.py`):** **5/5 PASS** in `0.466s` (0 warnings), `peak_rss_mb=16.5` (`< 1.2 GB`).
+- **Assets & Launch:**
+  - `11` recipes in `studio-brain/learned_recipes.json`, `16` `60/30/10` palettes in `studio-brain/brand_profiles.json`, `4` `.atn` packs (`Frequency-Separation.atn` uses `set_name="FS"`), `7` Arabic `.ttf` fonts in `CRAFT_FONT_STORE`.
+  - `launch-studio-silent.vbs` -> `launch-photocraft-mcp.bat` (creates `plugins\`) -> `scripts/studio-watcher.ps1` (sets `PHOTOCRAFT_MODE=auto`, `STUDIO_PANEL_HOST=127.0.0.1`, `STUDIO_PANEL_PORT=8080`, scoped PID-tree shutdown on exit).
 
 ## 3. Mandatory Laws (Pointer)
 - Read `STUDIO_CONSTITUTION.md` and `skills/photocraft-studio/SKILL.md` (`< 8 KB`).
-- Windows isolation: keep everything on `E:\Programs\PhotoCraft-Mobde3\`; zero writes to `C:` (except existing Desktop shortcut `MS PhotoCraft Studio.lnk`).
-- DirectML guard: keep `onnxruntime>=1.18.0; sys_platform != "win32"` in `requirements-studio.txt` so Windows Portable keeps `onnxruntime-directml 1.24.4`.
-- Auto-Sync & Push Law: `git pull origin main` before work; audit secrets -> `git commit` -> `git push origin main` immediately after any edit/record.
-- Never commit `PhotoCraftData/`, `mobde3/`, `PhotoCraft-Mobde3.exe`, `.env*`, `*.token`, or secrets.
+- Windows isolation: keep everything on `E:\Programs\PhotoCraft-Mobde3\`; zero writes to `C:` (except Desktop shortcut `MS PhotoCraft Studio.lnk`).
+- DirectML guard: keep `onnxruntime>=1.18.0; sys_platform != "win32"` in `requirements-studio.txt`.
+- Never commit `PhotoCraftData/`, `mobde3/`, `*.exe`, `.env*`, `*.token`, or secrets; never install/import `torch`/`tensorflow`/`jax`.
 
 ## 4. Next Exact Step
-1. Trigger `.github/workflows/build-ms-photocraft.yml` manually (`workflow_dispatch`) on branch **`feat/ms-studio-panel-audit-cli`** in `Theeng-expo-Mostafa/photocraft` on GitHub Actions.
-2. Download the `MS-PhotoCraft-win-x64` artifact, extract **`MS-PhotoCraft.exe`**, and drop it into `E:\Programs\PhotoCraft-Mobde3\`.
-3. Launch `launch-studio-silent.vbs` (auto-detects `MS-PhotoCraft.exe`, starts port `8080` + `--control 7878`), verify the right-hand Arabic `MS Studio Panel` renders connected Arabic glyphs and controls live recipes/chat/palettes alongside external MCP agents, and verify clean auto-shutdown when closing `MS-PhotoCraft.exe`.
-4. Optional follow-ups: run a real-photo visual test of `separate_subject_and_clean_bg`, upgrade `MOBDE3_BG_MODEL` to `RMBG-2.0`/`BiRefNet`, or add API keys / local `opencode` (`http://127.0.0.1:4096`) in Settings.
+1. Wait for Windows CI run `51890374536` on `Theeng-expo-Mostafa/photocraft` branch `feat/ms-studio-panel-audit-cli` to finish, and verify both `MS-PhotoCraft.exe` and `photocraft-cli.exe` exist inside artifact `MS-PhotoCraft-win-x64`.
+2. Review, commit, and merge `feat/rust-first-claude-harness` into `ms-photocraft-studio` `main`.
+3. On Windows Portable: pull `main`, run `cd studio-panel && npm install && npm run build`, extract `MS-PhotoCraft.exe` + `photocraft-cli.exe` into `E:\Programs\PhotoCraft-Mobde3\`, launch `launch-studio-silent.vbs`, verify all 5 Arabic tabs + Claude harness settings + clean auto-shutdown.

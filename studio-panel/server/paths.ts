@@ -17,37 +17,23 @@ export const PHOTOCRAFT_ROOT = path.resolve(
 );
 
 export const DATA_DIR = path.join(PHOTOCRAFT_ROOT, 'PhotoCraftData');
+export const ENV_LOCAL_FILE = path.join(DATA_DIR, '.env.local');
+export const EXTERNAL_MCP_FILE = path.join(DATA_DIR, 'external-mcp-servers.json');
+export const PLUGINS_STATE_FILE = path.join(DATA_DIR, 'plugins-state.json');
+export const TOOL_LOG_FILE = path.join(DATA_DIR, 'tool-sequences.jsonl');
+export const PLUGINS_DIR = path.join(PHOTOCRAFT_ROOT, 'plugins');
+
 export const BRAIN_DIR = path.join(PHOTOCRAFT_ROOT, 'studio-brain');
+export const DESIGNER_AGENT_FILE = path.join(BRAIN_DIR, 'DESIGNER_AGENT.md');
 export const ACTIONS_DIR = path.join(BRAIN_DIR, 'actions');
 export const RECIPES_FILE = path.join(BRAIN_DIR, 'learned_recipes.json');
 export const BRAND_PROFILES_FILE = path.join(BRAIN_DIR, 'brand_profiles.json');
+
 export const FONTS_DIR = path.resolve(process.env.CRAFT_FONT_STORE || path.join(PHOTOCRAFT_ROOT, 'fonts'));
 export const PROJECTS_DIR = path.join(PHOTOCRAFT_ROOT, 'projects');
+export const ASSETS_LIBRARY_DIR = path.join(PHOTOCRAFT_ROOT, 'assets_library');
 export const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 export const MCP_CONFIG_FILE = path.join(PANEL_DIR, 'mcp.servers.json');
-export const CLIENT_DIST_DIR = path.join(PANEL_DIR, 'dist', 'client');
-
-export function resolveWebRoot(): string | null {
-  const base = path.resolve(process.env.PHOTOCRAFT_WEB_DIR || path.join(PHOTOCRAFT_ROOT, '.local-web'));
-  if (!fs.existsSync(base) || !fs.statSync(base).isDirectory()) {
-    return null;
-  }
-  if (fs.existsSync(path.join(base, 'index.html'))) {
-    return base;
-  }
-  const children = fs.readdirSync(base).sort();
-  for (const name of children) {
-    const child = path.join(base, name);
-    try {
-      if (fs.statSync(child).isDirectory() && fs.existsSync(path.join(child, 'index.html'))) {
-        return child;
-      }
-    } catch {
-      // Ignore unreadable entries.
-    }
-  }
-  return base;
-}
 
 export function resolvePythonBinary(): string {
   const envPy = (process.env.PHOTOCRAFT_PYTHON || '').trim();
@@ -60,15 +46,46 @@ export function resolvePythonBinary(): string {
   return process.platform === 'win32' ? 'python' : 'python3';
 }
 
-export function ensureInsideRoot(inputPath: string): string {
+export function ensureInsideRoot(inputPath: string, rootDir: string = PHOTOCRAFT_ROOT): string {
+  const resolvedRoot = path.resolve(rootDir);
   const candidate = path.isAbsolute(inputPath)
     ? path.resolve(inputPath)
-    : path.resolve(PHOTOCRAFT_ROOT, inputPath);
-  const rel = path.relative(PHOTOCRAFT_ROOT, candidate);
+    : path.resolve(resolvedRoot, inputPath);
+  const rel = path.relative(resolvedRoot, candidate);
   if (rel.startsWith('..') || path.isAbsolute(rel)) {
-    throw new Error(`Path must stay inside PHOTOCRAFT_ROOT (${PHOTOCRAFT_ROOT}): ${candidate}`);
+    throw new Error(`Path must stay inside PHOTOCRAFT_ROOT (${resolvedRoot}): ${candidate}`);
   }
   return candidate;
+}
+
+export function isPathInsideRoot(inputPath: string, rootDir: string = PHOTOCRAFT_ROOT): boolean {
+  try {
+    ensureInsideRoot(inputPath, rootDir);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function isSensitivePath(inputPath: string): boolean {
+  const normalized = inputPath.replace(/\\/g, '/').toLowerCase();
+  const base = path.posix.basename(normalized);
+  if (
+    base === '.env' ||
+    base === '.env.local' ||
+    base.startsWith('.env.') ||
+    base === 'control.token' ||
+    base.endsWith('.token') ||
+    base.endsWith('.pem') ||
+    base.endsWith('.key') ||
+    (base.includes('higgsfield') && base.endsWith('.json')) ||
+    normalized.includes('/.ssh/') ||
+    normalized.includes('/.aws/') ||
+    normalized.includes('/.gnupg/')
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export function sanitizeSlug(slug: string): string {

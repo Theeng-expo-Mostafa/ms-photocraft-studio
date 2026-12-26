@@ -16,6 +16,7 @@ if not exist "%FONTS_DIR%\custom" mkdir "%FONTS_DIR%\custom"
 if not exist "%ROOT%\custom" mkdir "%ROOT%\custom"
 if not exist "%ROOT%\assets_library" mkdir "%ROOT%\assets_library"
 if not exist "%ROOT%\projects" mkdir "%ROOT%\projects"
+if not exist "%ROOT%\plugins" mkdir "%ROOT%\plugins"
 
 if not exist "%TOKEN_FILE%" (
     powershell -NoProfile -Command "$t = -join ((1..32) | ForEach-Object { '{0:x2}' -f (Get-Random -Maximum 256) }); [System.IO.File]::WriteAllText('%TOKEN_FILE%', $t, (New-Object System.Text.UTF8Encoding($false)))"
