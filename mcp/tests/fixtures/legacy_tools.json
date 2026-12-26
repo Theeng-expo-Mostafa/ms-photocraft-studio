@@ -1,0 +1,1089 @@
+{
+  "baseline_count": 22,
+  "success_shapes": {
+    "get_state": {
+      "expected_keys": [
+        "ok"
+      ],
+      "requires_ok": false
+    },
+    "save_learned_recipe": {
+      "expected_keys": [
+        "ok",
+        "name"
+      ],
+      "requires_ok": true
+    },
+    "studio_preflight": {
+      "expected_keys": [
+        "runtime",
+        "capabilities",
+        "memory_hits"
+      ],
+      "requires_ok": true
+    },
+    "unknown_tool_rpc_error_code": -32601
+  },
+  "tool_names": [
+    "get_state",
+    "get_preview",
+    "search_fonts",
+    "install_font",
+    "add_styled_text_layer",
+    "photocraft_list_commands",
+    "photocraft_call",
+    "open_file",
+    "save_document",
+    "run_action",
+    "run_recipe",
+    "save_learned_recipe",
+    "init_design_project",
+    "sync_project_memory",
+    "analyze_reference_image",
+    "memory_search_and_learn",
+    "studio_preflight",
+    "search_free_assets",
+    "insert_asset_layer",
+    "remove_masked_object",
+    "match_reference_memory",
+    "build_carousel_deck"
+  ],
+  "tools": [
+    {
+      "defaults": {},
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "name": "get_state",
+      "properties": [],
+      "required": []
+    },
+    {
+      "defaults": {
+        "include_base64": false,
+        "mode": "canvas"
+      },
+      "inputSchema": {
+        "properties": {
+          "include_base64": {
+            "default": false,
+            "type": "boolean"
+          },
+          "mode": {
+            "default": "canvas",
+            "enum": [
+              "canvas",
+              "ui"
+            ],
+            "type": "string"
+          },
+          "output_path": {
+            "description": "Output PNG path inside PHOTOCRAFT_ROOT (default PhotoCraftData/preview.png).",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "get_preview",
+      "properties": [
+        "include_base64",
+        "mode",
+        "output_path"
+      ],
+      "required": []
+    },
+    {
+      "defaults": {
+        "query": "",
+        "source": "all"
+      },
+      "inputSchema": {
+        "properties": {
+          "query": {
+            "default": "",
+            "type": "string"
+          },
+          "source": {
+            "default": "all",
+            "enum": [
+              "all",
+              "local",
+              "google"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "search_fonts",
+      "properties": [
+        "query",
+        "source"
+      ],
+      "required": []
+    },
+    {
+      "defaults": {
+        "target": "custom",
+        "weights": [
+          "Regular",
+          "Bold"
+        ]
+      },
+      "inputSchema": {
+        "properties": {
+          "font_name": {
+            "type": "string"
+          },
+          "target": {
+            "default": "custom",
+            "enum": [
+              "custom",
+              "root"
+            ],
+            "type": "string"
+          },
+          "weights": {
+            "default": [
+              "Regular",
+              "Bold"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "font_name"
+        ],
+        "type": "object"
+      },
+      "name": "install_font",
+      "properties": [
+        "font_name",
+        "target",
+        "weights"
+      ],
+      "required": [
+        "font_name"
+      ]
+    },
+    {
+      "defaults": {
+        "align": "center",
+        "antialias": "smooth",
+        "color": "#ffffff",
+        "direction": "auto",
+        "font": "IBM Plex Sans Arabic",
+        "safe_zone": "none",
+        "size": 64,
+        "weight": 700
+      },
+      "inputSchema": {
+        "properties": {
+          "align": {
+            "default": "center",
+            "enum": [
+              "left",
+              "center",
+              "right",
+              "justify"
+            ],
+            "type": "string"
+          },
+          "antialias": {
+            "default": "smooth",
+            "enum": [
+              "none",
+              "sharp",
+              "crisp",
+              "strong",
+              "smooth"
+            ],
+            "type": "string"
+          },
+          "box": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "color": {
+            "default": "#ffffff",
+            "type": "string"
+          },
+          "direction": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "rtl",
+              "ltr"
+            ],
+            "type": "string"
+          },
+          "drop_shadow": {
+            "properties": {
+              "angle": {
+                "default": 120,
+                "type": "number"
+              },
+              "color": {
+                "default": "#000000",
+                "type": "string"
+              },
+              "distance": {
+                "default": 8,
+                "type": "number"
+              },
+              "enabled": {
+                "default": true,
+                "type": "boolean"
+              },
+              "opacity": {
+                "default": 75,
+                "type": "number"
+              },
+              "size": {
+                "default": 14,
+                "type": "number"
+              },
+              "spread": {
+                "default": 10,
+                "type": "number"
+              }
+            },
+            "type": "object"
+          },
+          "faux_bold": {
+            "type": "boolean"
+          },
+          "faux_italic": {
+            "type": "boolean"
+          },
+          "font": {
+            "default": "IBM Plex Sans Arabic",
+            "type": "string"
+          },
+          "language": {
+            "description": "Language tag (default 'ar' for RTL, 'en' for LTR).",
+            "type": "string"
+          },
+          "layer_name": {
+            "type": "string"
+          },
+          "leading": {
+            "type": [
+              "number",
+              "string"
+            ]
+          },
+          "safe_zone": {
+            "default": "none",
+            "enum": [
+              "none",
+              "ig_3_4",
+              "ig_4_5",
+              "reel_9_16",
+              "yt_16_9"
+            ],
+            "type": "string"
+          },
+          "size": {
+            "default": 64,
+            "type": "number"
+          },
+          "stroke": {
+            "properties": {
+              "color": {
+                "default": "#000000",
+                "type": "string"
+              },
+              "enabled": {
+                "default": true,
+                "type": "boolean"
+              },
+              "opacity": {
+                "default": 100,
+                "type": "number"
+              },
+              "position": {
+                "default": "outside",
+                "enum": [
+                  "inside",
+                  "outside",
+                  "center"
+                ],
+                "type": "string"
+              },
+              "size": {
+                "default": 2,
+                "type": "number"
+              }
+            },
+            "type": "object"
+          },
+          "text": {
+            "type": "string"
+          },
+          "tracking": {
+            "type": "number"
+          },
+          "weight": {
+            "default": 700,
+            "type": "integer"
+          },
+          "x": {
+            "type": "integer"
+          },
+          "y": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "name": "add_styled_text_layer",
+      "properties": [
+        "align",
+        "antialias",
+        "box",
+        "color",
+        "direction",
+        "drop_shadow",
+        "faux_bold",
+        "faux_italic",
+        "font",
+        "language",
+        "layer_name",
+        "leading",
+        "safe_zone",
+        "size",
+        "stroke",
+        "text",
+        "tracking",
+        "weight",
+        "x",
+        "y"
+      ],
+      "required": [
+        "text"
+      ]
+    },
+    {
+      "defaults": {
+        "filter": "",
+        "limit": 80,
+        "refresh": false
+      },
+      "inputSchema": {
+        "properties": {
+          "filter": {
+            "default": "",
+            "type": "string"
+          },
+          "limit": {
+            "default": 80,
+            "type": "integer"
+          },
+          "refresh": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "name": "photocraft_list_commands",
+      "properties": [
+        "filter",
+        "limit",
+        "refresh"
+      ],
+      "required": []
+    },
+    {
+      "defaults": {
+        "params": {}
+      },
+      "inputSchema": {
+        "properties": {
+          "method": {
+            "type": "string"
+          },
+          "params": {
+            "default": {},
+            "type": "object"
+          }
+        },
+        "required": [
+          "method"
+        ],
+        "type": "object"
+      },
+      "name": "photocraft_call",
+      "properties": [
+        "method",
+        "params"
+      ],
+      "required": [
+        "method"
+      ]
+    },
+    {
+      "defaults": {},
+      "inputSchema": {
+        "properties": {
+          "path": {
+            "description": "File path inside PHOTOCRAFT_ROOT.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "name": "open_file",
+      "properties": [
+        "path"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    {
+      "defaults": {},
+      "inputSchema": {
+        "properties": {
+          "path": {
+            "description": "Output .psd/.psb/.pcraft path inside PHOTOCRAFT_ROOT.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "name": "save_document",
+      "properties": [
+        "path"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    {
+      "defaults": {
+        "action_name": "",
+        "atn_file": "",
+        "list_only": false,
+        "replace": false,
+        "set_name": ""
+      },
+      "inputSchema": {
+        "properties": {
+          "action_name": {
+            "default": "",
+            "description": "Action name to play. Leave empty (or set list_only=true) to load and list available actions without playing.",
+            "type": "string"
+          },
+          "atn_file": {
+            "default": "",
+            "description": "Optional .atn filename inside studio-brain/actions/ or relative/absolute path inside PHOTOCRAFT_ROOT.",
+            "type": "string"
+          },
+          "list_only": {
+            "default": false,
+            "description": "When true, return load result and actions.list without calling actions.play.",
+            "type": "boolean"
+          },
+          "replace": {
+            "default": false,
+            "description": "Whether actions.load replaces existing actions in a set of the same name (defaults to false for safety).",
+            "type": "boolean"
+          },
+          "set_name": {
+            "default": "",
+            "description": "Optional set name override for actions.load and disambiguation for actions.play.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "run_action",
+      "properties": [
+        "action_name",
+        "atn_file",
+        "list_only",
+        "replace",
+        "set_name"
+      ],
+      "required": []
+    },
+    {
+      "defaults": {
+        "params": {}
+      },
+      "inputSchema": {
+        "properties": {
+          "params": {
+            "default": {},
+            "type": "object"
+          },
+          "recipe_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "recipe_name"
+        ],
+        "type": "object"
+      },
+      "name": "run_recipe",
+      "properties": [
+        "params",
+        "recipe_name"
+      ],
+      "required": [
+        "recipe_name"
+      ]
+    },
+    {
+      "defaults": {
+        "defaults": {},
+        "description": "",
+        "notes": ""
+      },
+      "inputSchema": {
+        "properties": {
+          "defaults": {
+            "default": {},
+            "type": "object"
+          },
+          "description": {
+            "default": "",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "default": "",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "steps"
+        ],
+        "type": "object"
+      },
+      "name": "save_learned_recipe",
+      "properties": [
+        "defaults",
+        "description",
+        "name",
+        "notes",
+        "steps"
+      ],
+      "required": [
+        "name",
+        "steps"
+      ]
+    },
+    {
+      "defaults": {
+        "brand_profile": "dark_emerald_neon",
+        "design_md_content": "",
+        "platform": "ig_3_4"
+      },
+      "inputSchema": {
+        "properties": {
+          "brand_profile": {
+            "default": "dark_emerald_neon",
+            "type": "string"
+          },
+          "design_md_content": {
+            "default": "",
+            "type": "string"
+          },
+          "platform": {
+            "default": "ig_3_4",
+            "enum": [
+              "ig_3_4",
+              "ig_4_5",
+              "reel_9_16",
+              "yt_16_9"
+            ],
+            "type": "string"
+          },
+          "slug": {
+            "description": "Safe folder slug matching ^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,79}$.",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "title"
+        ],
+        "type": "object"
+      },
+      "name": "init_design_project",
+      "properties": [
+        "brand_profile",
+        "design_md_content",
+        "platform",
+        "slug",
+        "title"
+      ],
+      "required": [
+        "slug",
+        "title"
+      ]
+    },
+    {
+      "defaults": {
+        "design_md_update": "",
+        "layers_snapshot": [],
+        "run_graphify": true
+      },
+      "inputSchema": {
+        "properties": {
+          "design_md_update": {
+            "default": "",
+            "type": "string"
+          },
+          "layers_snapshot": {
+            "default": [],
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "run_graphify": {
+            "default": true,
+            "type": "boolean"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "summary"
+        ],
+        "type": "object"
+      },
+      "name": "sync_project_memory",
+      "properties": [
+        "design_md_update",
+        "layers_snapshot",
+        "run_graphify",
+        "slug",
+        "summary"
+      ],
+      "required": [
+        "slug",
+        "summary"
+      ]
+    },
+    {
+      "defaults": {
+        "n_colors": 5,
+        "ocr_langs": "ara+eng",
+        "run_ocr": true
+      },
+      "inputSchema": {
+        "properties": {
+          "image_path": {
+            "description": "Image path inside PHOTOCRAFT_ROOT.",
+            "type": "string"
+          },
+          "n_colors": {
+            "default": 5,
+            "maximum": 10,
+            "minimum": 3,
+            "type": "integer"
+          },
+          "ocr_langs": {
+            "default": "ara+eng",
+            "type": "string"
+          },
+          "run_ocr": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "image_path"
+        ],
+        "type": "object"
+      },
+      "name": "analyze_reference_image",
+      "properties": [
+        "image_path",
+        "n_colors",
+        "ocr_langs",
+        "run_ocr"
+      ],
+      "required": [
+        "image_path"
+      ]
+    },
+    {
+      "defaults": {
+        "action": "search",
+        "key_slug": "",
+        "kind": "",
+        "metadata": {},
+        "tags": [],
+        "title": "",
+        "top_k": 5
+      },
+      "inputSchema": {
+        "properties": {
+          "action": {
+            "default": "search",
+            "enum": [
+              "search",
+              "learn",
+              "list",
+              "delete",
+              "reindex_recipes",
+              "stats"
+            ],
+            "type": "string"
+          },
+          "key_slug": {
+            "default": "",
+            "type": "string"
+          },
+          "kind": {
+            "default": "",
+            "description": "Optional filter/type: recipe, brand_profile, style, lesson, note.",
+            "type": "string"
+          },
+          "metadata": {
+            "default": {},
+            "type": "object"
+          },
+          "query_or_entry": {
+            "description": "Search query string, entry text, ID/key_slug (delete), or structured object {title, content, kind, tags, metadata, key_slug}."
+          },
+          "tags": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "default": "",
+            "type": "string"
+          },
+          "top_k": {
+            "default": 5,
+            "maximum": 30,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "name": "memory_search_and_learn",
+      "properties": [
+        "action",
+        "key_slug",
+        "kind",
+        "metadata",
+        "query_or_entry",
+        "tags",
+        "title",
+        "top_k"
+      ],
+      "required": [
+        "action"
+      ]
+    },
+    {
+      "defaults": {
+        "include_commands_filter": "",
+        "project_slug": ""
+      },
+      "inputSchema": {
+        "properties": {
+          "include_commands_filter": {
+            "default": "",
+            "description": "Optional engine command substring filter.",
+            "type": "string"
+          },
+          "project_slug": {
+            "default": "",
+            "description": "Optional active project slug under projects/<slug>/.",
+            "type": "string"
+          },
+          "task": {
+            "description": "Short summary of the task about to be executed.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task"
+        ],
+        "type": "object"
+      },
+      "name": "studio_preflight",
+      "properties": [
+        "include_commands_filter",
+        "project_slug",
+        "task"
+      ],
+      "required": [
+        "task"
+      ]
+    },
+    {
+      "defaults": {
+        "category": "all",
+        "limit": 12,
+        "source": "all"
+      },
+      "inputSchema": {
+        "properties": {
+          "category": {
+            "default": "all",
+            "enum": [
+              "all",
+              "icon",
+              "photo",
+              "background"
+            ],
+            "type": "string"
+          },
+          "limit": {
+            "default": 12,
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "query": {
+            "description": "Search keywords.",
+            "type": "string"
+          },
+          "source": {
+            "default": "all",
+            "enum": [
+              "all",
+              "iconify",
+              "openverse",
+              "pexels",
+              "pixabay"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "name": "search_free_assets",
+      "properties": [
+        "category",
+        "limit",
+        "query",
+        "source"
+      ],
+      "required": [
+        "query"
+      ]
+    },
+    {
+      "defaults": {
+        "auto_cutout": false,
+        "layer_name": ""
+      },
+      "inputSchema": {
+        "properties": {
+          "auto_cutout": {
+            "default": false,
+            "type": "boolean"
+          },
+          "layer_name": {
+            "default": "",
+            "type": "string"
+          },
+          "url_or_path": {
+            "description": "Asset HTTP(S) URL or local path inside PHOTOCRAFT_ROOT.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url_or_path"
+        ],
+        "type": "object"
+      },
+      "name": "insert_asset_layer",
+      "properties": [
+        "auto_cutout",
+        "layer_name",
+        "url_or_path"
+      ],
+      "required": [
+        "url_or_path"
+      ]
+    },
+    {
+      "defaults": {
+        "mode": "auto",
+        "output_path": ""
+      },
+      "inputSchema": {
+        "properties": {
+          "image_path": {
+            "description": "Source image path inside PHOTOCRAFT_ROOT.",
+            "type": "string"
+          },
+          "mask_path": {
+            "description": "Binary mask path inside PHOTOCRAFT_ROOT (white = remove).",
+            "type": "string"
+          },
+          "mode": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "lama-onnx",
+              "fast-inpaint"
+            ],
+            "type": "string"
+          },
+          "output_path": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_path",
+          "mask_path"
+        ],
+        "type": "object"
+      },
+      "name": "remove_masked_object",
+      "properties": [
+        "image_path",
+        "mask_path",
+        "mode",
+        "output_path"
+      ],
+      "required": [
+        "image_path",
+        "mask_path"
+      ]
+    },
+    {
+      "defaults": {
+        "top_k": 3
+      },
+      "inputSchema": {
+        "properties": {
+          "image_path_or_b64": {
+            "description": "Image file path or base64 string (optional data URL prefix).",
+            "type": "string"
+          },
+          "top_k": {
+            "default": 3,
+            "maximum": 15,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "image_path_or_b64"
+        ],
+        "type": "object"
+      },
+      "name": "match_reference_memory",
+      "properties": [
+        "image_path_or_b64",
+        "top_k"
+      ],
+      "required": [
+        "image_path_or_b64"
+      ]
+    },
+    {
+      "defaults": {
+        "brand_profile": "dark_emerald_neon",
+        "platform": "ig_3_4"
+      },
+      "inputSchema": {
+        "properties": {
+          "brand_profile": {
+            "default": "dark_emerald_neon",
+            "type": "string"
+          },
+          "platform": {
+            "default": "ig_3_4",
+            "enum": [
+              "ig_3_4",
+              "ig_4_5",
+              "reel_9_16",
+              "yt_16_9"
+            ],
+            "type": "string"
+          },
+          "slides": {
+            "description": "List of {headline, body, cta} slide specs.",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "slug": {
+            "description": "Project slug under projects/<slug>/.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "slides"
+        ],
+        "type": "object"
+      },
+      "name": "build_carousel_deck",
+      "properties": [
+        "brand_profile",
+        "platform",
+        "slides",
+        "slug"
+      ],
+      "required": [
+        "slug",
+        "slides"
+      ]
+    }
+  ],
+  "version": 1
+}

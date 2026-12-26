@@ -59,4 +59,5 @@ description: Drive PhotoCraft 0.24.6 (PHOTOCRAFT_MODE=auto: live TCP 127.0.0.1:7
 - `file.export.quickExport` & `file.saveACopy` disabled in automation mode; use `get_preview()`.
 - `Frequency-Separation.atn` requires `set_name="FS"` for `FS8-Auto`.
 - `stroke`/`dropShadow` are separate `layer.layerStyle.*` commands.
-- References: `references/commands-reference.md` | `references/reference-to-layers.md` | `references/photoshop-workflows.md`.
+- **Phase 3 QA, Research & Actions (27 MCP tools):** Use `studio_get_instructions`, `save_checkpoint` (before edits), `detect_overlaps`, `snap_to_safe_area`, `fit_text_to_box`, `scripts/validate_brand_consistency.py`, `@research-scout` (preflight-gated), and 16 verified `.atn` files (`MANIFEST.json`).
+- References: `references/commands-reference.md` | `references/reference-to-layers.md` | `references/photoshop-workflows.md` | `references/research-qa.md`.

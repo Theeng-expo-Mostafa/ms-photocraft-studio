@@ -16,15 +16,22 @@ import io
 import json
 import math
 import os
+import random
 import re
 import sqlite3
 import threading
 import time
-from collections import Counter
+from collections import Counter, deque
 from pathlib import Path
 from typing import Any
 
 from PIL import Image
+
+BUSY_TIMEOUT_MS = 250
+MAX_BUSY_RETRIES = 2
+WRITE_BUDGET_SECONDS = 2.0
+SEARCH_CACHE_TTL_SECONDS = 60.0
+SEARCH_CACHE_MAX_ENTRIES = 32
 
 try:
     import numpy as np  # type: ignore
@@ -312,10 +319,123 @@ class HybridMemoryEngine:
         self._embed_model: Any = None
         self._embed_unavailable = False
         self._fts_available: bool | None = None
+        self._schema_ready = False
+        self._cache_lock = threading.Lock()
+        self._search_cache: dict[tuple[str, str, int, str], tuple[float, dict[str, Any]]] = {}
+        self._pending: dict[str, dict[str, Any]] = {}
+        self._metrics_lock = threading.Lock()
+        self._retry_count = 0
+        self._busy_exhausted_count = 0
+        self._stale_rejected_count = 0
+        self._cache_hits = 0
+        self._cache_misses = 0
+        self._cache_bypasses = 0
+        self._write_latencies_ms: deque[float] = deque(maxlen=256)
 
     def _log(self, msg: str) -> None:
         if callable(self._logger):
             self._logger(msg)
+
+    def mark_pending(self, key_slug: str, generation: int, project: str = "") -> None:
+        """Record an in-flight/pending generation so readers bypass stale cache."""
+        now_mono = time.monotonic()
+        with self._cache_lock:
+            self._pending[key_slug] = {
+                "key_slug": key_slug,
+                "generation": int(generation),
+                "project": str(project or ""),
+                "started_monotonic": now_mono,
+            }
+            self._invalidate_cache_locked(project)
+
+    def clear_pending(self, key_slug: str) -> None:
+        with self._cache_lock:
+            entry = self._pending.pop(key_slug, None)
+            if entry is not None:
+                self._invalidate_cache_locked(entry.get("project", ""))
+
+    def pending_keys(self, project: str | None = None) -> list[str]:
+        with self._cache_lock:
+            if project is None:
+                return sorted(self._pending.keys())
+            return sorted(
+                k for k, v in self._pending.items()
+                if not v.get("project") or v.get("project") == project
+            )
+
+    def _invalidate_cache_locked(self, project: str = "") -> None:
+        if not project:
+            self._search_cache.clear()
+            return
+        keys_to_drop = [k for k in self._search_cache if k[0] == project or k[0] == ""]
+        for k in keys_to_drop:
+            self._search_cache.pop(k, None)
+
+    def invalidate_cache(self, project: str = "") -> None:
+        with self._cache_lock:
+            self._invalidate_cache_locked(project)
+
+    def _record_write_latency(self, elapsed_ms: float) -> None:
+        with self._metrics_lock:
+            self._write_latencies_ms.append(round(max(0.0, elapsed_ms), 3))
+
+    def get_metrics(self) -> dict[str, Any]:
+        """Return operational retry/lag/cache/latency metrics without briefs or queries."""
+        with self._metrics_lock:
+            samples = sorted(self._write_latencies_ms)
+            retries = self._retry_count
+            exhausted = self._busy_exhausted_count
+            stale = self._stale_rejected_count
+            hits = self._cache_hits
+            misses = self._cache_misses
+            bypasses = self._cache_bypasses
+        with self._cache_lock:
+            now_mono = time.monotonic()
+            pending_count = len(self._pending)
+            max_age_ms = (
+                round(max((now_mono - v["started_monotonic"]) * 1000.0 for v in self._pending.values()), 2)
+                if self._pending else 0.0
+            )
+            cache_entries = len(self._search_cache)
+
+        def _pct(vals: list[float], pct: float) -> float:
+            if not vals:
+                return 0.0
+            idx = min(len(vals) - 1, max(0, int(math.ceil((pct / 100.0) * len(vals))) - 1))
+            return vals[idx]
+
+        return {
+            "retry_count": retries,
+            "busy_exhausted_count": exhausted,
+            "stale_rejected_count": stale,
+            "cache_hits": hits,
+            "cache_misses": misses,
+            "cache_bypasses": bypasses,
+            "cache_entries": cache_entries,
+            "pending_count": pending_count,
+            "max_pending_age_ms": max_age_ms,
+            "write_latency_p95_ms": _pct(samples, 95.0),
+            "write_latency_p99_ms": _pct(samples, 99.0),
+            "write_samples": len(samples),
+        }
+
+    @staticmethod
+    def _is_busy_error(exc: sqlite3.OperationalError) -> bool:
+        msg = str(exc).lower()
+        return "locked" in msg or "busy" in msg
+
+    @staticmethod
+    def _row_visible_for_project(meta_json: str, project_slug: str, include_all_projects: bool) -> bool:
+        if include_all_projects:
+            return True
+        try:
+            meta = json.loads(meta_json or "{}")
+        except (TypeError, ValueError):
+            meta = {}
+        rec_project = str(meta.get("project") or "").strip() if isinstance(meta, dict) else ""
+        if not rec_project:
+            return True
+        return bool(project_slug) and rec_project == project_slug
 
     def _try_get_local_embed_model(self) -> Any:
         """Load fastembed ONLY if cached locally. Never downloads; never raises."""
@@ -373,10 +493,12 @@ class HybridMemoryEngine:
             return f"hybrid-ready({self.embed_model_name}+fts5+tfidf)"
         return "offline-hybrid(fts5+tfidf+visual)"
 
-    def connect(self) -> sqlite3.Connection:
+    def connect(self, *, busy_timeout_ms: int = BUSY_TIMEOUT_MS, isolation_level: str | None = "") -> sqlite3.Connection:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(str(self.db_path), timeout=15)
+        timeout_sec = max(0.05, busy_timeout_ms / 1000.0)
+        conn = sqlite3.connect(str(self.db_path), timeout=timeout_sec, isolation_level=isolation_level)
         conn.row_factory = sqlite3.Row
+        conn.execute(f"PRAGMA busy_timeout = {int(busy_timeout_ms)}")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS memories (
@@ -430,7 +552,9 @@ class HybridMemoryEngine:
                 )
                 """
             )
-        conn.commit()
+        if isolation_level is not None:
+            conn.commit()
+        self._schema_ready = True
         return conn
 
     def _sync_fts_row(
@@ -450,6 +574,54 @@ class HybridMemoryEngine:
             (entry_id, title, content, " ".join(tags), key_slug or ""),
         )
 
+    def _execute_write_with_retry(self, fn: Any) -> Any:
+        """Run a SQLite write transaction with busy_timeout=250ms, max 2 retries + jitter inside 2s budget."""
+        deadline = time.monotonic() + WRITE_BUDGET_SECONDS
+        t_start = time.monotonic()
+        attempt = 0
+        while True:
+            conn: sqlite3.Connection | None = None
+            try:
+                conn = self.connect(busy_timeout_ms=BUSY_TIMEOUT_MS, isolation_level=None)
+                conn.execute("BEGIN IMMEDIATE")
+                result = fn(conn)
+                conn.execute("COMMIT")
+                self._record_write_latency((time.monotonic() - t_start) * 1000.0)
+                return result
+            except sqlite3.OperationalError as exc:
+                if conn is not None:
+                    try:
+                        conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
+                if not self._is_busy_error(exc):
+                    raise
+                if attempt >= MAX_BUSY_RETRIES or time.monotonic() >= deadline:
+                    with self._metrics_lock:
+                        self._busy_exhausted_count += 1
+                    raise
+                attempt += 1
+                with self._metrics_lock:
+                    self._retry_count += 1
+                remaining = deadline - time.monotonic()
+                sleep_s = min(max(0.0, remaining - 0.01), random.uniform(0.05, 0.20))
+                if sleep_s > 0:
+                    time.sleep(sleep_s)
+                if time.monotonic() >= deadline:
+                    with self._metrics_lock:
+                        self._busy_exhausted_count += 1
+                    raise
+            except Exception:
+                if conn is not None:
+                    try:
+                        conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
+                raise
+            finally:
+                if conn is not None:
+                    conn.close()
+
     def upsert(
         self,
         kind: str,
@@ -459,12 +631,21 @@ class HybridMemoryEngine:
         metadata: dict[str, Any] | None = None,
         key_slug: str | None = None,
         visual_sig: dict[str, Any] | None = None,
+        generation: int | None = None,
+        content_hash: str | None = None,
     ) -> dict[str, Any]:
         clean_content = str(content or "").strip()
         if not clean_content:
             raise ValueError("content must be non-empty")
         clean_tags = [str(t) for t in (tags or [])]
         clean_meta = dict(metadata or {})
+        if generation is not None:
+            clean_meta["generation"] = int(generation)
+        if content_hash is not None:
+            clean_meta["content_sha256"] = str(content_hash)
+        incoming_gen = clean_meta.get("generation")
+        incoming_hash = str(clean_meta.get("content_sha256") or clean_meta.get("input_digest") or "")
+        proj = str(clean_meta.get("project") or "").strip()
         slug_val = str(key_slug).strip() or None if key_slug else None
         sig_json = json.dumps(visual_sig, ensure_ascii=False) if visual_sig else ""
         blobs, dim, model_tag = self._embed_texts([f"{title}\n{clean_content}".strip() if title else clean_content])
@@ -473,46 +654,75 @@ class HybridMemoryEngine:
         tags_json = json.dumps(clean_tags, ensure_ascii=False)
         meta_json = json.dumps(clean_meta, ensure_ascii=False)
 
-        with self._db_lock:
-            conn = self.connect()
-            try:
-                if slug_val:
-                    conn.execute(
-                        """
-                        INSERT INTO memories (kind, title, key_slug, content, tags_json, metadata_json, model_name, dim, embedding, visual_sig_json, created_at, updated_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        ON CONFLICT(key_slug) DO UPDATE SET
-                            kind=excluded.kind,
-                            title=excluded.title,
-                            content=excluded.content,
-                            tags_json=excluded.tags_json,
-                            metadata_json=excluded.metadata_json,
-                            model_name=excluded.model_name,
-                            dim=excluded.dim,
-                            embedding=excluded.embedding,
-                            visual_sig_json=CASE WHEN excluded.visual_sig_json != '' THEN excluded.visual_sig_json ELSE memories.visual_sig_json END,
-                            updated_at=excluded.updated_at
-                        """,
-                        (kind, title, slug_val, clean_content, tags_json, meta_json, model_tag, dim, blob, sig_json, ts, ts),
+        def _do_upsert(conn: sqlite3.Connection) -> tuple[int, int, str]:
+            if slug_val:
+                existing = conn.execute(
+                    "SELECT id, metadata_json FROM memories WHERE key_slug = ?",
+                    (slug_val,),
+                ).fetchone()
+                if existing is not None and (incoming_gen is not None or incoming_hash):
+                    try:
+                        ex_meta = json.loads(existing["metadata_json"] or "{}")
+                    except (TypeError, ValueError):
+                        ex_meta = {}
+                    ex_gen = ex_meta.get("generation") if isinstance(ex_meta, dict) else None
+                    ex_hash = str(
+                        (ex_meta.get("content_sha256") or ex_meta.get("input_digest") or "")
+                        if isinstance(ex_meta, dict) else ""
                     )
-                    row = conn.execute("SELECT id FROM memories WHERE key_slug = ?", (slug_val,)).fetchone()
-                    entry_id = int(row["id"]) if row else 0
-                else:
-                    cur = conn.execute(
-                        """
-                        INSERT INTO memories (kind, title, key_slug, content, tags_json, metadata_json, model_name, dim, embedding, visual_sig_json, created_at, updated_at)
-                        VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (kind, title, clean_content, tags_json, meta_json, model_tag, dim, blob, sig_json, ts, ts),
-                    )
-                    entry_id = int(cur.lastrowid or 0)
-                self._sync_fts_row(conn, entry_id, title, clean_content, clean_tags, slug_val)
-                conn.commit()
-                total = int(conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0])
-            finally:
-                conn.close()
+                    if incoming_gen is not None and ex_gen is not None:
+                        if int(incoming_gen) < int(ex_gen):
+                            with self._metrics_lock:
+                                self._stale_rejected_count += 1
+                            total_now = int(conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0])
+                            return int(existing["id"]), total_now, "stale_generation"
+                        if int(incoming_gen) == int(ex_gen) and incoming_hash and incoming_hash == ex_hash:
+                            total_now = int(conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0])
+                            return int(existing["id"]), total_now, "identical_hash"
+                    elif incoming_hash and incoming_hash == ex_hash and incoming_gen is None:
+                        total_now = int(conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0])
+                        return int(existing["id"]), total_now, "identical_hash"
 
-        return {
+                conn.execute(
+                    """
+                    INSERT INTO memories (kind, title, key_slug, content, tags_json, metadata_json, model_name, dim, embedding, visual_sig_json, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(key_slug) DO UPDATE SET
+                        kind=excluded.kind,
+                        title=excluded.title,
+                        content=excluded.content,
+                        tags_json=excluded.tags_json,
+                        metadata_json=excluded.metadata_json,
+                        model_name=excluded.model_name,
+                        dim=excluded.dim,
+                        embedding=excluded.embedding,
+                        visual_sig_json=CASE WHEN excluded.visual_sig_json != '' THEN excluded.visual_sig_json ELSE memories.visual_sig_json END,
+                        updated_at=excluded.updated_at
+                    """,
+                    (kind, title, slug_val, clean_content, tags_json, meta_json, model_tag, dim, blob, sig_json, ts, ts),
+                )
+                row = conn.execute("SELECT id FROM memories WHERE key_slug = ?", (slug_val,)).fetchone()
+                entry_id = int(row["id"]) if row else 0
+            else:
+                cur = conn.execute(
+                    """
+                    INSERT INTO memories (kind, title, key_slug, content, tags_json, metadata_json, model_name, dim, embedding, visual_sig_json, created_at, updated_at)
+                    VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (kind, title, clean_content, tags_json, meta_json, model_tag, dim, blob, sig_json, ts, ts),
+                )
+                entry_id = int(cur.lastrowid or 0)
+            self._sync_fts_row(conn, entry_id, title, clean_content, clean_tags, slug_val)
+            total_now = int(conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0])
+            return entry_id, total_now, "upserted"
+
+        with self._db_lock:
+            entry_id, total, status = self._execute_write_with_retry(_do_upsert)
+
+        if status == "upserted":
+            self.invalidate_cache(proj)
+
+        out: dict[str, Any] = {
             "ok": True,
             "id": entry_id,
             "key_slug": slug_val,
@@ -524,7 +734,12 @@ class HybridMemoryEngine:
             "db_path": str(self.db_path),
             "total_entries": total,
             "updated_at": ts,
+            "status": status,
         }
+        if status != "upserted":
+            out["skipped"] = True
+            out["reason"] = status
+        return out
 
     def bulk_upsert(
         self,
@@ -537,63 +752,178 @@ class HybridMemoryEngine:
         blobs, dim, model_tag = self._embed_texts([f"{t}\n{c}" for _, t, _, c, _, _, _ in items])
         ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
+        def _do_bulk(conn: sqlite3.Connection) -> tuple[int, int, int]:
+            indexed = 0
+            skipped = 0
+            for (kind, title, slug_val, content, tags, meta, vis_sig), blob in zip(items, blobs):
+                clean_meta = dict(meta or {})
+                in_gen = clean_meta.get("generation")
+                in_hash = str(clean_meta.get("content_sha256") or clean_meta.get("input_digest") or "")
+                if slug_val and (in_gen is not None or in_hash):
+                    existing = conn.execute(
+                        "SELECT metadata_json FROM memories WHERE key_slug = ?",
+                        (slug_val,),
+                    ).fetchone()
+                    if existing is not None:
+                        try:
+                            ex_meta = json.loads(existing["metadata_json"] or "{}")
+                        except (TypeError, ValueError):
+                            ex_meta = {}
+                        ex_gen = ex_meta.get("generation") if isinstance(ex_meta, dict) else None
+                        ex_hash = str(
+                            (ex_meta.get("content_sha256") or ex_meta.get("input_digest") or "")
+                            if isinstance(ex_meta, dict) else ""
+                        )
+                        if in_gen is not None and ex_gen is not None and int(in_gen) < int(ex_gen):
+                            skipped += 1
+                            with self._metrics_lock:
+                                self._stale_rejected_count += 1
+                            continue
+                        if in_gen == ex_gen and in_hash and in_hash == ex_hash:
+                            skipped += 1
+                            continue
+                sig_json = json.dumps(vis_sig, ensure_ascii=False) if vis_sig else ""
+                conn.execute(
+                    """
+                    INSERT INTO memories (kind, title, key_slug, content, tags_json, metadata_json, model_name, dim, embedding, visual_sig_json, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(key_slug) DO UPDATE SET
+                        kind=excluded.kind,
+                        title=excluded.title,
+                        content=excluded.content,
+                        tags_json=excluded.tags_json,
+                        metadata_json=excluded.metadata_json,
+                        model_name=excluded.model_name,
+                        dim=excluded.dim,
+                        embedding=excluded.embedding,
+                        visual_sig_json=CASE WHEN excluded.visual_sig_json != '' THEN excluded.visual_sig_json ELSE memories.visual_sig_json END,
+                        updated_at=excluded.updated_at
+                    """,
+                    (
+                        kind,
+                        title,
+                        slug_val,
+                        content,
+                        json.dumps(tags, ensure_ascii=False),
+                        json.dumps(clean_meta, ensure_ascii=False),
+                        model_tag,
+                        dim,
+                        blob,
+                        sig_json,
+                        ts,
+                        ts,
+                    ),
+                )
+                row = conn.execute("SELECT id FROM memories WHERE key_slug = ?", (slug_val,)).fetchone()
+                if row:
+                    self._sync_fts_row(conn, int(row["id"]), title, content, tags, slug_val)
+                indexed += 1
+            total_now = int(conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0])
+            return indexed, skipped, total_now
+
         with self._db_lock:
-            conn = self.connect()
-            try:
-                for (kind, title, slug_val, content, tags, meta, vis_sig), blob in zip(items, blobs):
-                    sig_json = json.dumps(vis_sig, ensure_ascii=False) if vis_sig else ""
-                    conn.execute(
-                        """
-                        INSERT INTO memories (kind, title, key_slug, content, tags_json, metadata_json, model_name, dim, embedding, visual_sig_json, created_at, updated_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        ON CONFLICT(key_slug) DO UPDATE SET
-                            kind=excluded.kind,
-                            title=excluded.title,
-                            content=excluded.content,
-                            tags_json=excluded.tags_json,
-                            metadata_json=excluded.metadata_json,
-                            model_name=excluded.model_name,
-                            dim=excluded.dim,
-                            embedding=excluded.embedding,
-                            visual_sig_json=CASE WHEN excluded.visual_sig_json != '' THEN excluded.visual_sig_json ELSE memories.visual_sig_json END,
-                            updated_at=excluded.updated_at
-                        """,
-                        (
-                            kind,
-                            title,
-                            slug_val,
-                            content,
-                            json.dumps(tags, ensure_ascii=False),
-                            json.dumps(meta, ensure_ascii=False),
-                            model_tag,
-                            dim,
-                            blob,
-                            sig_json,
-                            ts,
-                            ts,
-                        ),
-                    )
-                    row = conn.execute("SELECT id FROM memories WHERE key_slug = ?", (slug_val,)).fetchone()
-                    if row:
-                        self._sync_fts_row(conn, int(row["id"]), title, content, tags, slug_val)
-                conn.commit()
-                total = int(conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0])
-            finally:
-                conn.close()
+            indexed, skipped, total = self._execute_write_with_retry(_do_bulk)
+        self.invalidate_cache("")
         return {
             "ok": True,
-            "indexed": len(items),
+            "indexed": indexed,
+            "skipped": skipped,
             "total_entries": total,
             "model": model_tag,
             "backend": self.active_backend,
             "db_path": str(self.db_path),
         }
 
-    def search(self, query: str, top_k: int = 5, kind_filter: str = "") -> dict[str, Any]:
-        """Hybrid search combining local fastembed (when cached), SQLite FTS5, and TF-IDF."""
+    def reconcile_from_approved(self, records: list[dict[str, Any]]) -> dict[str, Any]:
+        """Idempotently derive SQLite + FTS entries from authoritative approved JSON records."""
+        reconciled = 0
+        skipped = 0
+        errors: list[str] = []
+        for rec in records:
+            try:
+                rec_id = str(rec.get("id") or "").strip()
+                kind = str(rec.get("kind") or "").strip()
+                if not rec_id or kind not in ("skill", "recipe"):
+                    errors.append(f"invalid record id/kind: {rec_id!r}/{kind!r}")
+                    continue
+                if kind == "skill":
+                    key_slug = f"skill:{rec_id}"
+                    title = str(rec.get("tag") or rec_id)
+                    content = str(rec.get("summary") or rec.get("notes") or title).strip()
+                    tags = ["skill", "scout", str(rec.get("tag") or "")]
+                else:
+                    rname = rec_id if rec_id.startswith("scout_") else f"scout_{rec_id}"
+                    key_slug = f"recipe:{rname}"
+                    title = rname
+                    desc = str(rec.get("description") or "").strip()
+                    steps_txt = json.dumps(rec.get("steps") or [], ensure_ascii=False)
+                    content = f"{title}\n{desc}\nSteps: {steps_txt}".strip()
+                    tags = ["recipe", "scout", str(rec.get("tag") or "")]
+                meta = {
+                    "project": str(rec.get("project") or ""),
+                    "tag": str(rec.get("tag") or ""),
+                    "request_id": str(rec.get("request_id") or ""),
+                    "input_digest": str(rec.get("input_digest") or ""),
+                    "content_sha256": str(rec.get("content_sha256") or ""),
+                    "generation": int(rec.get("generation", 1)),
+                    "source_url": str(rec.get("source_url") or ""),
+                    "commit": str(rec.get("commit") or ""),
+                    "license": str(rec.get("license") or ""),
+                    "preview_sha256": str(rec.get("preview_sha256") or ""),
+                    "revision": str(rec.get("revision") or ""),
+                    "reviewed_at": str(rec.get("reviewed_at") or ""),
+                }
+                res = self.upsert(
+                    kind=kind,
+                    title=title,
+                    content=content,
+                    tags=[t for t in tags if t],
+                    metadata=meta,
+                    key_slug=key_slug,
+                    generation=meta["generation"],
+                    content_hash=meta["input_digest"] or meta["content_sha256"],
+                )
+                if res.get("skipped"):
+                    skipped += 1
+                else:
+                    reconciled += 1
+                    self.clear_pending(key_slug)
+            except Exception as exc:
+                errors.append(str(exc)[:180])
+        return {"ok": len(errors) == 0, "reconciled": reconciled, "skipped": skipped, "errors": errors}
+
+    def search(
+        self,
+        query: str,
+        top_k: int = 5,
+        kind_filter: str = "",
+        project_slug: str = "",
+        include_all_projects: bool = False,
+    ) -> dict[str, Any]:
+        """Hybrid search combining local fastembed (when cached), SQLite FTS5, and TF-IDF.
+
+        Filters by project scope BEFORE ranking. Global records remain visible across projects.
+        Bypasses cache while a generation is pending for the project (or globally).
+        """
         q = str(query or "").strip()
         if not q:
             raise ValueError("query must be non-empty")
+        proj = str(project_slug or "").strip()
+        cache_key = (proj, kind_filter, int(top_k), q.lower())
+        bypass_cache = include_all_projects or bool(self.pending_keys(proj if proj else None))
+        if bypass_cache:
+            with self._metrics_lock:
+                self._cache_bypasses += 1
+        else:
+            now_mono = time.monotonic()
+            with self._cache_lock:
+                cached = self._search_cache.get(cache_key)
+                if cached is not None and (now_mono - cached[0]) < SEARCH_CACHE_TTL_SECONDS:
+                    with self._metrics_lock:
+                        self._cache_hits += 1
+                    return dict(cached[1])
+            with self._metrics_lock:
+                self._cache_misses += 1
 
         blobs, q_dim, model_tag = self._embed_texts([q])
         q_vec = None
@@ -604,36 +934,45 @@ class HybridMemoryEngine:
             conn = self.connect()
             try:
                 if kind_filter:
-                    rows = conn.execute(
+                    all_rows = conn.execute(
                         "SELECT id, kind, title, key_slug, content, tags_json, metadata_json, dim, embedding, visual_sig_json, updated_at FROM memories WHERE kind = ?",
                         (kind_filter,),
                     ).fetchall()
                 else:
-                    rows = conn.execute(
+                    all_rows = conn.execute(
                         "SELECT id, kind, title, key_slug, content, tags_json, metadata_json, dim, embedding, visual_sig_json, updated_at FROM memories"
                     ).fetchall()
 
+                # Filter project scope BEFORE ranking so foreign-project items never affect IDF/TF-IDF or top_k.
+                rows = [
+                    r for r in all_rows
+                    if self._row_visible_for_project(r["metadata_json"], proj, include_all_projects)
+                ]
+                allowed_ids = {int(r["id"]) for r in rows}
+
                 fts_scores: dict[int, float] = {}
-                if self._fts_available:
+                if self._fts_available and allowed_ids:
                     fq = _fts_query(q)
                     if fq:
                         try:
                             fts_rows = conn.execute(
-                                "SELECT rowid, bm25(memories_fts) AS rank FROM memories_fts WHERE memories_fts MATCH ? ORDER BY rank LIMIT 50",
+                                "SELECT rowid, bm25(memories_fts) AS rank FROM memories_fts WHERE memories_fts MATCH ? ORDER BY rank LIMIT 100",
                                 (fq,),
                             ).fetchall()
                             for fr in fts_rows:
-                                # SQLite bm25 returns negative numbers where more negative = better.
+                                rid = int(fr["rowid"])
+                                if rid not in allowed_ids:
+                                    continue
                                 raw_bm = float(fr["rank"])
                                 norm_bm = 1.0 / (1.0 + max(0.0, raw_bm + 5.0)) if raw_bm < 0 else 1.0 / (1.0 + raw_bm + 5.0)
-                                fts_scores[int(fr["rowid"])] = min(1.0, max(0.0, norm_bm))
+                                fts_scores[rid] = min(1.0, max(0.0, norm_bm))
                         except sqlite3.OperationalError:
                             pass
             finally:
                 conn.close()
 
         if not rows:
-            return {
+            empty_out = {
                 "ok": True,
                 "action": "search",
                 "query": q,
@@ -643,6 +982,9 @@ class HybridMemoryEngine:
                 "singleton_loaded": self._embed_model is not None,
                 "results": [],
             }
+            if not bypass_cache:
+                self._store_cache(cache_key, empty_out)
+            return empty_out
 
         docs = [f"{r['title']} {r['content']} {r['tags_json']}" for r in rows]
         tfidf = _tfidf_scores(q, docs)
@@ -681,7 +1023,7 @@ class HybridMemoryEngine:
                 "updated_at": r["updated_at"],
             })
 
-        return {
+        out = {
             "ok": True,
             "action": "search",
             "query": q,
@@ -691,30 +1033,47 @@ class HybridMemoryEngine:
             "singleton_loaded": self._embed_model is not None,
             "results": results,
         }
+        if not bypass_cache:
+            self._store_cache(cache_key, out)
+        return out
+
+    def _store_cache(self, key: tuple[str, str, int, str], value: dict[str, Any]) -> None:
+        with self._cache_lock:
+            if len(self._search_cache) >= SEARCH_CACHE_MAX_ENTRIES:
+                oldest_key = min(self._search_cache, key=lambda k: self._search_cache[k][0])
+                self._search_cache.pop(oldest_key, None)
+            self._search_cache[key] = (time.monotonic(), dict(value))
 
     def match_visual(
         self,
         image_input: str | Path | bytes | Image.Image,
         top_k: int = 3,
         kind_filter: str = "",
+        project_slug: str = "",
+        include_all_projects: bool = False,
     ) -> dict[str, Any]:
         """Match an image against stored visual signatures (fast PIL-only)."""
         sig = compute_visual_signature(image_input)
+        proj = str(project_slug or "").strip()
         with self._db_lock:
             conn = self.connect()
             try:
                 if kind_filter:
-                    rows = conn.execute(
+                    all_rows = conn.execute(
                         "SELECT id, kind, title, key_slug, content, tags_json, metadata_json, visual_sig_json, updated_at FROM memories WHERE kind = ? AND visual_sig_json != ''",
                         (kind_filter,),
                     ).fetchall()
                 else:
-                    rows = conn.execute(
+                    all_rows = conn.execute(
                         "SELECT id, kind, title, key_slug, content, tags_json, metadata_json, visual_sig_json, updated_at FROM memories WHERE visual_sig_json != ''"
                     ).fetchall()
             finally:
                 conn.close()
 
+        rows = [
+            r for r in all_rows
+            if self._row_visible_for_project(r["metadata_json"], proj, include_all_projects)
+        ]
         matches: list[tuple[float, sqlite3.Row, dict[str, Any]]] = []
         for r in rows:
             try:
@@ -749,22 +1108,32 @@ class HybridMemoryEngine:
             ],
         }
 
-    def list_entries(self, top_k: int = 10, kind_filter: str = "") -> dict[str, Any]:
+    def list_entries(
+        self,
+        top_k: int = 10,
+        kind_filter: str = "",
+        project_slug: str = "",
+        include_all_projects: bool = False,
+    ) -> dict[str, Any]:
+        proj = str(project_slug or "").strip()
         with self._db_lock:
             conn = self.connect()
             try:
                 if kind_filter:
-                    rows = conn.execute(
-                        "SELECT id, kind, title, key_slug, content, tags_json, metadata_json, updated_at FROM memories WHERE kind = ? ORDER BY updated_at DESC LIMIT ?",
-                        (kind_filter, top_k),
+                    all_rows = conn.execute(
+                        "SELECT id, kind, title, key_slug, content, tags_json, metadata_json, updated_at FROM memories WHERE kind = ? ORDER BY updated_at DESC",
+                        (kind_filter,),
                     ).fetchall()
                 else:
-                    rows = conn.execute(
-                        "SELECT id, kind, title, key_slug, content, tags_json, metadata_json, updated_at FROM memories ORDER BY updated_at DESC LIMIT ?",
-                        (top_k,),
+                    all_rows = conn.execute(
+                        "SELECT id, kind, title, key_slug, content, tags_json, metadata_json, updated_at FROM memories ORDER BY updated_at DESC"
                     ).fetchall()
             finally:
                 conn.close()
+        rows = [
+            r for r in all_rows
+            if self._row_visible_for_project(r["metadata_json"], proj, include_all_projects)
+        ][:top_k]
         return {
             "ok": True,
             "action": "list",

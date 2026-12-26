@@ -1,31 +1,34 @@
-# Bundled Open-Source Photoshop Actions (`.atn`)
+# Curated Offline Photoshop Actions (`.atn`)
 
-Local `.atn` action packs stored inside `E:\Programs\PhotoCraft-Mobde3\studio-brain\actions\` for playback via PhotoCraft-Mobde3's `actions.load` / `actions.play` engine commands and the `photocraft-mcp` `run_action` tool.
+Local `.atn` action packs stored flat inside `studio-brain/actions/` (Windows portable: `E:\Programs\PhotoCraft-Mobde3\studio-brain\actions\`) for audited playback via PhotoCraft's `actions.load` / `actions.play` engine commands and the `photocraft-mcp` `run_action` tool.
 
-Total size: **29,036 bytes** (~28.4 KiB, well under 1 MB). All four files are verified binary Photoshop Action v16 archives (big-endian uint32 header `0x00000010`).
+Total payload: **838,476 bytes** across **16 pinned files** (under the `900,000` byte ceiling), recorded in [`MANIFEST.json`](MANIFEST.json) (`version: 1`) with exact upstream commits, SHA-256 digests, license notices in [`licenses/`](licenses/), and offline descriptor compatibility statuses.
 
-| File | Bytes | Header | Internal Set Name | Actions | SHA-256 | Source | License |
-|---|---:|---|---|---:|---|---|---|
-| `Frequency-Separation.atn` | 5,022 | `0x00000010` (v16) | `Frequency-Separation` | 3 | `56ea2003be73018b81dfee524e0a5bc3c31b5b110045430793e2dd03406e66a3` | https://raw.githubusercontent.com/sbaril/Photoshop-Scripts/HEAD/Actions/Frequency-Separation.atn | MIT |
-| `Quick-Object-Extraction.atn` | 3,688 | `0x00000010` (v16) | `Quick-Object-Extraction` | 3 | `9b47dec313d23b342b668a85ac3d10fef953bc0c7c50d980de3025b6d861c12e` | https://raw.githubusercontent.com/sbaril/Photoshop-Scripts/HEAD/Actions/Quick-Object-Extraction.atn | MIT |
-| `Bjango-Adjustment-Actions.atn` | 2,753 | `0x00000010` (v16) | `Bjango Adjustment Actions` | 4 | `b240cd0aa441071fbdba2898f3f6c72f1e1be2117a8c80f673d937ecae65510c` | https://raw.githubusercontent.com/bjango/Bjango-Actions/HEAD/Bjango%20Adjustment%20Actions.atn | BSD |
-| `Bjango-Scale-Actions.atn` | 17,573 | `0x00000010` (v16) | `Bjango Scale Actions` | 26 | `f35e6109187fcab10a08d64a5eb58e147678643d4bd3225c43e6d80e00499da5` | https://raw.githubusercontent.com/bjango/Bjango-Actions/HEAD/Bjango%20Scale%20Actions.atn | BSD |
+| File | Bytes | Repo | License | Notice | Status |
+|---|---:|---|---|---|---|
+| `AlphaUtilityAdditions.atn` | 3,728 | `uclagamelab/AlphaUtilityAdditions` | BSD-2-Clause | `licenses/uclagamelab.txt` | `verified-load` |
+| `BannerActions.atn` | 1,951 | `overbyte/photoshop-gif-creator-script` | MIT | `licenses/overbyte.txt` | `unsupported` |
+| `Bjango-Actions.atn` | 29,960 | `bjango/Bjango-Actions` | BSD-3-Clause | `licenses/bjango.txt` | `unsupported` |
+| `Bjango-Adjustment-Actions.atn` | 2,753 | `bjango/Bjango-Actions` | BSD-3-Clause | `licenses/bjango.txt` | `verified-load` |
+| `Bjango-Scale-Actions.atn` | 17,573 | `bjango/Bjango-Actions` | BSD-3-Clause | `licenses/bjango.txt` | `unsupported` |
+| `Dimension-v01.atn` | 7,469 | `sbaril/Photoshop-Scripts` | MIT | `licenses/sbaril.txt` | `verified-load` |
+| `Firefly-Actions.atn` | 48,944 | `sbaril/Photoshop-Scripts` | MIT | `licenses/sbaril.txt` | `unsupported` |
+| `Frequency-Separation.atn` | 5,022 | `sbaril/Photoshop-Scripts` | MIT | `licenses/sbaril.txt` | `verified-load` |
+| `Generative-Upscale-Bypass-4096px-Limit.atn` | 324,395 | `sbaril/Photoshop-Scripts` | MIT | `licenses/sbaril.txt` | `unsupported` |
+| `Generative-Upscale-Bypass-4K-Limit-Topaz.atn` | 362,631 | `sbaril/Photoshop-Scripts` | MIT | `licenses/sbaril.txt` | `unsupported` |
+| `Harmonize-Enhancement.atn` | 12,548 | `sbaril/Photoshop-Scripts` | MIT | `licenses/sbaril.txt` | `unsupported` |
+| `Photo-v01.atn` | 4,366 | `sbaril/Photoshop-Scripts` | MIT | `licenses/sbaril.txt` | `verified-load` |
+| `Quick-Object-Extraction.atn` | 3,688 | `sbaril/Photoshop-Scripts` | MIT | `licenses/sbaril.txt` | `verified-load` |
+| `Save-layers-for-web.atn` | 3,797 | `BKWLD/photoshop-actions` | MIT | `licenses/BKWLD.txt` | `verified-load` |
+| `Trimmer.atn` | 8,711 | `damsmcfly/photoshop-cleaner-trimmer` | Unlicense | `licenses/damsmcfly.txt` | `unsupported` |
+| `test.atn` | 940 | `mrijk/atntools` | MIT | `licenses/mrijk.txt` | `fixture` |
 
-## Usage via MCP (`run_action`)
+## Safety and Compatibility Notes
 
-Use the `run_action` tool instead of passing ambient filesystem paths to `actions.load`. The MCP server reads the `.atn` file from `studio-brain\actions\`, base64-encodes it, and calls `actions.load` with `data`:
-
-1. Load and inspect available actions without playing:
-   ```json
-   {"atn_file": "Frequency-Separation.atn", "list_only": true}
-   ```
-2. Load and play a specific action:
-   ```json
-   {"atn_file": "Bjango-Adjustment-Actions.atn", "action_name": "<action name from list_only>"}
-   ```
-
-## Compatibility Notes
-
-- Photoshop steps that PhotoCraft-Mobde3 lacks an equivalent command for are imported as `actions.photoshopStep` entries (reported in `load.unsupported`) and fail at playback with the step's name. Tool selections and steps without document effects are imported switched off.
-- Some actions expect an active raster layer, open document, or specific Photoshop feature; always review `load.unsupported`, `load.warnings`, and `failed_step` after running.
-- `run_action` defaults to `replace: false` (unlike raw `actions.load`, which defaults to `replace: true`) to avoid accidentally overwriting existing actions in the same set.
+- Every file is a verified binary Photoshop Action v16 archive (big-endian uint32 header `0x00000010`) matching the exact byte size and SHA-256 hash recorded in `MANIFEST.json`.
+- Spaces in upstream filenames are normalized to hyphens in the flattened directory; no case-insensitive filename collisions exist.
+- `test.atn` is marked `fixture` and must never be auto-played.
+- Entries marked `unsupported` contain external script automation (`AdobeScriptAutomation Scripts`), proprietary cloud-AI / plugin descriptors (`syntheticFill`, `generativeUpscale`, `syntheticGenHarmonize`, Topaz), or external save/export steps (`SaveForWeb`/`Export`). They are retained for provenance and audited listing only and must be refused by managed playback guards.
+- Entries marked `verified-load` passed offline ATN v16 structural and descriptor safety audits; live Windows PhotoCraft runtime playback verification remains part of Phase 4 release qualification.
+- Full upstream license texts are stored in `studio-brain/actions/licenses/<owner>.txt`. Bjango's license (`Help/License.md`) includes attribution, disclaimer, and non-endorsement clauses.
+- `run_action` defaults to `replace: false` and must verify `MANIFEST.json` digest and status before loading or playing any managed entry.

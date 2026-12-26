@@ -310,7 +310,8 @@ class TestMcpServerE2E(unittest.TestCase):
 
             tools = replies[2]["result"]["tools"]
             tool_names = {t["name"] for t in tools}
-            self.assertEqual(len(tools), 22, f"Expected 22 tools, got {len(tools)}: {sorted(tool_names)}")
+            self.assertEqual(len(tools), 27, f"Expected 27 tools, got {len(tools)}: {sorted(tool_names)}")
+            self.assertEqual(len(tool_names), 27, "Duplicate tool names detected")
             for expected in (
                 "search_free_assets",
                 "insert_asset_layer",
@@ -318,6 +319,11 @@ class TestMcpServerE2E(unittest.TestCase):
                 "match_reference_memory",
                 "build_carousel_deck",
                 "init_design_project",
+                "studio_get_instructions",
+                "detect_overlaps",
+                "snap_to_safe_area",
+                "fit_text_to_box",
+                "save_checkpoint",
             ):
                 self.assertIn(expected, tool_names)
 

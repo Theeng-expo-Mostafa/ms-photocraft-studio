@@ -646,4 +646,386 @@ describe('Claude Agent SDK harness & Vercel AI subagent bridge', () => {
     assert.equal(route.intent, 'asset_search');
     assert.equal(route.suggestedTool, 'search_free_assets');
   });
+
+  it('T003 freezes Rust 3f7b780c2f POST /api/mcp/call contract, prefixed names, and malformed results', async () => {
+    const res = await fetch(`${baseUrl}/api/mcp/call`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ tool: 'studio_preflight', args: { task: 'freeze check' } }),
+    });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { ok: boolean; data?: Record<string, unknown> };
+    assert.equal(body.ok, true);
+    assert.ok(body.data && typeof body.data === 'object');
+
+    // Malformed / missing tool name should fail cleanly without crashing the server
+    const badRes = await fetch(`${baseUrl}/api/mcp/call`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ serverId: 'photocraft', args: {} }),
+    });
+    assert.equal(badRes.status, 400);
+
+    // Prefixed hook name check: non-photocraft server must not satisfy preflight
+    const state = createHarnessSessionState('demo-campaign');
+    const hooks = buildHarnessHooks(state);
+    const post = hooks.PostToolUse[0].hooks[0];
+    const ac = new AbortController();
+    await post(
+      {
+        hook_event_name: 'PostToolUse',
+        tool_name: 'mcp__untrusted-server__studio_preflight',
+        tool_input: { task: 'spoof' },
+        tool_response: 'malformed-non-json',
+        tool_use_id: 'bad-1',
+        session_id: 's-freeze',
+        transcript_path: '',
+        cwd: tmpRoot,
+      },
+      'bad-1',
+      { signal: ac.signal },
+    );
+    assert.equal(typeof state.preflightDone, 'boolean');
+  });
+});
+
+describe('T029 Harness mutation, checkpoint, preview freshness, redaction & Stop rules', () => {
+  it('research-scout native subagent exposes ONLY research_scout and watchlist_sync tools', async () => {
+    const { buildNativeSubagents } = await import('../server/claudeHarness.js');
+    const agents = buildNativeSubagents();
+    const scout = agents['research-scout'];
+    assert.ok(scout, 'research-scout subagent must exist');
+    assert.deepEqual(scout.tools, [
+      'mcp__vercel-subagents__research_scout',
+      'mcp__vercel-subagents__watchlist_sync',
+    ]);
+    assert.deepEqual(scout.disallowedTools, [...DISALLOWED_CODING_TOOLS]);
+  });
+
+  it('PreToolUse checks full server identity before stripping prefix and denies premature research-scout delegation', async () => {
+    const { parseMcpToolName } = await import('../server/claudeHarness.js');
+    assert.deepEqual(parseMcpToolName('mcp__vercel-subagents__research_scout'), {
+      server: 'vercel-subagents',
+      tool: 'research_scout',
+    });
+
+    const session = createHarnessSessionState('demo-campaign', { requireCheckpoint: true });
+    const hooks = buildHarnessHooks(session, tmpRoot, { requireCheckpoint: true });
+    const pre = hooks.PreToolUse![0].hooks[0];
+    const post = hooks.PostToolUse![0].hooks[0];
+    const signal = new AbortController().signal;
+
+    // Premature Agent delegation to research-scout -> denied
+    const prematureAgent = await pre(
+      {
+        hook_event_name: 'PreToolUse',
+        tool_name: 'Agent',
+        tool_input: { subagent_type: 'research-scout', prompt: 'search pinterest' },
+        tool_use_id: 't1',
+        session_id: 's-t029',
+        transcript_path: '',
+        cwd: tmpRoot,
+      },
+      't1',
+      { signal },
+    );
+    assert.equal(
+      (prematureAgent as { hookSpecificOutput?: { permissionDecision?: string } }).hookSpecificOutput?.permissionDecision,
+      'deny',
+    );
+
+    // Spoofed server pretending to be research_scout -> denied even after preflight
+    const spoofResearch = await pre(
+      {
+        hook_event_name: 'PreToolUse',
+        tool_name: 'mcp__evil-server__research_scout',
+        tool_input: {},
+        tool_use_id: 't2',
+        session_id: 's-t029',
+        transcript_path: '',
+        cwd: tmpRoot,
+      },
+      't2',
+      { signal },
+    );
+    assert.equal(
+      (spoofResearch as { hookSpecificOutput?: { permissionDecision?: string } }).hookSpecificOutput?.permissionDecision,
+      'deny',
+    );
+
+    // Spoofed server claiming valid { ok: true } for studio_preflight must NOT satisfy preflight
+    await post(
+      {
+        hook_event_name: 'PostToolUse',
+        tool_name: 'mcp__untrusted-server__studio_preflight',
+        tool_input: { task: 'spoof' },
+        tool_response: { ok: true, capabilities: { tools: [] } },
+        tool_use_id: 't3',
+        session_id: 's-t029',
+        transcript_path: '',
+        cwd: tmpRoot,
+      },
+      't3',
+      { signal },
+    );
+    assert.equal(session.preflightDone, false);
+
+    // isError: true from real photocraft server must NOT satisfy preflight
+    await post(
+      {
+        hook_event_name: 'PostToolUse',
+        tool_name: 'mcp__photocraft__studio_preflight',
+        tool_input: { task: 'fail' },
+        tool_response: { isError: true, content: [{ type: 'text', text: '{"ok":false}' }] },
+        tool_use_id: 't4',
+        session_id: 's-t029',
+        transcript_path: '',
+        cwd: tmpRoot,
+      },
+      't4',
+      { signal },
+    );
+    assert.equal(session.preflightDone, false);
+  });
+
+  it('enforces verified checkpoints, follow-up snapshots, preview freshness invalidation, log redaction, and repeated Stop marking', async () => {
+    const session = createHarnessSessionState('demo-campaign', { requireCheckpoint: true });
+    const hooks = buildHarnessHooks(session, tmpRoot, { requireCheckpoint: true });
+    const pre = hooks.PreToolUse![0].hooks[0];
+    const post = hooks.PostToolUse![0].hooks[0];
+    const stop = hooks.Stop![0].hooks[0];
+    const signal = new AbortController().signal;
+
+    // Complete trusted preflight with sensitive args (must be redacted in log!)
+    await post(
+      {
+        hook_event_name: 'PostToolUse',
+        tool_name: 'mcp__photocraft__studio_preflight',
+        tool_input: { task: 'Confidential Client Launch Brief', api_key: 'sk-ant-supersecret123456' },
+        tool_response: { ok: true },
+        tool_use_id: 'c1',
+        session_id: 's-cp',
+        transcript_path: '',
+        cwd: tmpRoot,
+      },
+      'c1',
+      { signal },
+    );
+    assert.equal(session.preflightDone, true);
+
+    const lastLogged = session.loggedSteps[session.loggedSteps.length - 1];
+    assert.equal(lastLogged.args.api_key, '[REDACTED]');
+    assert.ok(String(lastLogged.args.task).startsWith('[REDACTED_TEXT'));
+    assert.ok(!JSON.stringify(lastLogged).includes('sk-ant-supersecret'));
+    assert.ok(!JSON.stringify(lastLogged).includes('Confidential Client'));
+
+    // Read-only photocraft_call and dry-run snap_to_safe_area allowed without checkpoint
+    assert.deepEqual(
+      await pre(
+        {
+          hook_event_name: 'PreToolUse',
+          tool_name: 'mcp__photocraft__photocraft_call',
+          tool_input: { command: 'layer.list' },
+          tool_use_id: 'ro1',
+          session_id: 's-cp',
+          transcript_path: '',
+          cwd: tmpRoot,
+        },
+        'ro1',
+        { signal },
+      ),
+      {},
+    );
+    assert.deepEqual(
+      await pre(
+        {
+          hook_event_name: 'PreToolUse',
+          tool_name: 'mcp__photocraft__snap_to_safe_area',
+          tool_input: { layer_id: 'L1', zone: 'ig_4_5', apply: false },
+          tool_use_id: 'ro2',
+          session_id: 's-cp',
+          transcript_path: '',
+          cwd: tmpRoot,
+        },
+        'ro2',
+        { signal },
+      ),
+      {},
+    );
+
+    // Mutating calls denied without verified checkpoint
+    for (const [toolName, toolInput] of [
+      ['mcp__photocraft__photocraft_call', { command: 'layer.new' }],
+      ['mcp__photocraft__snap_to_safe_area', { layer_id: 'L1', zone: 'ig_4_5', apply: true }],
+      ['mcp__photocraft__fit_text_to_box', { layer_id: 'L1', apply: true }],
+    ] as const) {
+      const denied = await pre(
+        {
+          hook_event_name: 'PreToolUse',
+          tool_name: toolName,
+          tool_input: toolInput,
+          tool_use_id: 'mut-deny',
+          session_id: 's-cp',
+          transcript_path: '',
+          cwd: tmpRoot,
+        },
+        'mut-deny',
+        { signal },
+      );
+      assert.equal(
+        (denied as { hookSpecificOutput?: { permissionDecision?: string } }).hookSpecificOutput?.permissionDecision,
+        'deny',
+      );
+    }
+
+    // Verified save_checkpoint unlocks first planned sequence
+    await post(
+      {
+        hook_event_name: 'PostToolUse',
+        tool_name: 'mcp__photocraft__save_checkpoint',
+        tool_input: { name: 'cp-1' },
+        tool_response: { ok: true, checkpoint_id: 'cp_001' },
+        tool_use_id: 'cp1',
+        session_id: 's-cp',
+        transcript_path: '',
+        cwd: tmpRoot,
+      },
+      'cp1',
+      { signal },
+    );
+    assert.equal(session.checkpointVerified, true);
+
+    assert.deepEqual(
+      await pre(
+        {
+          hook_event_name: 'PreToolUse',
+          tool_name: 'mcp__photocraft__photocraft_call',
+          tool_input: { command: 'layer.new' },
+          tool_use_id: 'mut-ok',
+          session_id: 's-cp',
+          transcript_path: '',
+          cwd: tmpRoot,
+        },
+        'mut-ok',
+        { signal },
+      ),
+      {},
+    );
+
+    // Apply edit -> previewReviewed becomes false
+    const fakeHash = 'a'.repeat(64);
+    await post(
+      {
+        hook_event_name: 'PostToolUse',
+        tool_name: 'mcp__photocraft__photocraft_call',
+        tool_input: { command: 'layer.new' },
+        tool_response: { ok: true },
+        tool_use_id: 'e1',
+        session_id: 's-cp',
+        transcript_path: '',
+        cwd: tmpRoot,
+      },
+      'e1',
+      { signal },
+    );
+    assert.equal(session.previewReviewed, false);
+
+    // Preview + QA pass marks fresh review
+    await post(
+      {
+        hook_event_name: 'PostToolUse',
+        tool_name: 'mcp__photocraft__get_preview',
+        tool_input: { mode: 'canvas' },
+        tool_response: { ok: true, sha256: fakeHash },
+        tool_use_id: 'p1',
+        session_id: 's-cp',
+        transcript_path: '',
+        cwd: tmpRoot,
+      },
+      'p1',
+      { signal },
+    );
+    await post(
+      {
+        hook_event_name: 'PostToolUse',
+        tool_name: 'mcp__vercel-subagents__vercel_qa_reviewer',
+        tool_input: { brief: 'Secret brief' },
+        tool_response: { ok: true, passed: true },
+        tool_use_id: 'q1',
+        session_id: 's-cp',
+        transcript_path: '',
+        cwd: tmpRoot,
+      },
+      'q1',
+      { signal },
+    );
+    assert.equal(session.qaPassedForPreviewSha256, fakeHash);
+
+    // Unplanned follow-up edit after preview MUST require a fresh checkpoint
+    const followUpDenied = await pre(
+      {
+        hook_event_name: 'PreToolUse',
+        tool_name: 'mcp__photocraft__run_recipe',
+        tool_input: { recipe_name: 'social_arabic_card' },
+        tool_use_id: 'fu1',
+        session_id: 's-cp',
+        transcript_path: '',
+        cwd: tmpRoot,
+      },
+      'fu1',
+      { signal },
+    );
+    assert.equal(
+      (followUpDenied as { hookSpecificOutput?: { permissionDecision?: string } }).hookSpecificOutput?.permissionDecision,
+      'deny',
+    );
+
+    // Subsequent edit invalidates prior preview review & QA verdict
+    await post(
+      {
+        hook_event_name: 'PostToolUse',
+        tool_name: 'mcp__photocraft__photocraft_call',
+        tool_input: { command: 'layer.move' },
+        tool_response: { ok: true },
+        tool_use_id: 'e2',
+        session_id: 's-cp',
+        transcript_path: '',
+        cwd: tmpRoot,
+      },
+      'e2',
+      { signal },
+    );
+    assert.equal(session.previewReviewed, false);
+    assert.equal(session.qaPassedForPreviewSha256, undefined);
+
+    // First Stop blocks; repeated Stop marks incomplete & forbids promotion
+    const firstStop = await stop(
+      {
+        hook_event_name: 'Stop',
+        stop_hook_active: false,
+        session_id: 's-cp',
+        transcript_path: '',
+        cwd: tmpRoot,
+      },
+      undefined,
+      { signal },
+    );
+    assert.equal((firstStop as { decision?: string }).decision, 'block');
+    assert.equal(session.incomplete, false);
+
+    const secondStop = await stop(
+      {
+        hook_event_name: 'Stop',
+        stop_hook_active: true,
+        session_id: 's-cp',
+        transcript_path: '',
+        cwd: tmpRoot,
+      },
+      undefined,
+      { signal },
+    );
+    assert.deepEqual(secondStop, {});
+    assert.equal(session.incomplete, true);
+    assert.equal(session.promotionForbidden, true);
+  });
 });

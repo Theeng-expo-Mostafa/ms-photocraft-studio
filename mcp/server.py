@@ -8,6 +8,7 @@ Pillow/requests from mobde3/runtime. Zero global installs, zero writes to C:.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import re
@@ -40,6 +41,10 @@ from hybrid_memory import (  # noqa: E402
     HybridMemoryEngine,
     hex_palette_to_signature,
 )
+import design_qa  # noqa: E402
+import qa_io  # noqa: E402
+import research_policy  # noqa: E402
+import research_store  # noqa: E402
 import studio_extensions  # noqa: E402
 
 # --------------------------------------------------------------------------- paths & env
@@ -979,6 +984,144 @@ def tool_list_commands(args: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def load_actions_manifest_v1(manifest_path: Path | None = None) -> dict[str, Any]:
+    """Validate studio-brain/actions/MANIFEST.json v1 while preserving unknown fields (T034a)."""
+    target = manifest_path or (ACTIONS_DIR / "MANIFEST.json")
+    if not target.is_file():
+        raise FileNotFoundError(f"Actions manifest not found: {target.name}")
+    raw = target.read_text(encoding="utf-8")
+    doc = research_policy.parse_strict_json(raw)
+    ok, err = research_policy.validate_manifest_v1(doc)
+    if not ok:
+        raise ValueError(f"Invalid actions manifest: {err}")
+    return doc
+
+
+def _managed_manifest_index(manifest_path: Path | None = None) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Return (by_filename_lower, by_sha256_lower) from MANIFEST.json if present."""
+    target = manifest_path or (ACTIONS_DIR / "MANIFEST.json")
+    if not target.is_file():
+        return {}, {}
+    doc = load_actions_manifest_v1(target)
+    by_file: dict[str, dict[str, Any]] = {}
+    by_sha: dict[str, dict[str, Any]] = {}
+    for row in doc.get("files", []):
+        if isinstance(row, dict):
+            fn = str(row.get("file", "")).lower()
+            sha = str(row.get("sha256", "")).lower()
+            if fn:
+                by_file[fn] = row
+            if sha:
+                by_sha[sha] = row
+    return by_file, by_sha
+
+
+def _is_inside_actions_dir(path: Path) -> bool:
+    try:
+        path.resolve().relative_to(ACTIONS_DIR.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def _guard_managed_action_bytes(
+    *,
+    raw_bytes: bytes,
+    atn_path: Path | None = None,
+    manifest_path: Path | None = None,
+) -> dict[str, Any] | None:
+    """Enforce manifest integrity and compatibility for managed actions (T035)."""
+    by_file, by_sha = _managed_manifest_index(manifest_path)
+    if not by_file and not by_sha:
+        return None
+    digest = hashlib.sha256(raw_bytes).hexdigest().lower()
+    in_managed_dir = atn_path is not None and _is_inside_actions_dir(atn_path)
+    name_key = atn_path.name.lower() if atn_path is not None else ""
+
+    row = by_file.get(name_key) if name_key else None
+    if row is None:
+        row = by_sha.get(digest)
+
+    if in_managed_dir and row is None:
+        return design_qa.make_domain_error(
+            "DENIED",
+            f"Unlisted managed action '{atn_path.name}' is not in actions/MANIFEST.json",
+            "run_action",
+        )
+    if row is None:
+        return None
+
+    expected_sha = str(row.get("sha256", "")).lower()
+    if expected_sha != digest:
+        return design_qa.make_domain_error(
+            "DENIED",
+            f"Managed action '{row.get('file')}' failed SHA-256 integrity verification",
+            None,
+        )
+    status = str(row.get("status", ""))
+    if status != "verified-load":
+        reason = str(row.get("reason") or f"status={status}")
+        return design_qa.make_domain_error(
+            "UNSUPPORTED",
+            f"Managed action '{row.get('file')}' cannot be loaded/played ({status}): {reason}",
+            None,
+        )
+    return None
+
+
+def _guard_managed_action_playback(
+    *,
+    action_name: str | int | None = None,
+    set_name: str = "",
+    actions_library: Any = None,
+    manifest_path: Path | None = None,
+) -> dict[str, Any] | None:
+    """Block playback of managed fixture/unsupported sets by filename, set, name, or index."""
+    by_file, _ = _managed_manifest_index(manifest_path)
+    if not by_file:
+        return None
+
+    blocked_stems: dict[str, dict[str, Any]] = {}
+    for fn, row in by_file.items():
+        if str(row.get("status", "")) != "verified-load":
+            stem = Path(fn).stem.lower()
+            blocked_stems[stem] = row
+            blocked_stems[stem.replace("-", " ")] = row
+            blocked_stems[fn] = row
+
+    candidate_sets: list[str] = []
+    if set_name:
+        candidate_sets.append(set_name.strip().lower())
+    if isinstance(action_name, str) and action_name.strip():
+        candidate_sets.append(action_name.strip().lower())
+
+    if isinstance(actions_library, dict) and isinstance(actions_library.get("actions"), list):
+        actions_list = actions_library["actions"]
+        if isinstance(action_name, int) and 0 <= action_name < len(actions_list):
+            entry = actions_list[action_name]
+            if isinstance(entry, dict):
+                if entry.get("set"):
+                    candidate_sets.append(str(entry["set"]).strip().lower())
+                if entry.get("name"):
+                    candidate_sets.append(str(entry["name"]).strip().lower())
+        elif isinstance(action_name, str):
+            for entry in actions_list:
+                if isinstance(entry, dict) and str(entry.get("name", "")) == action_name:
+                    if not set_name or str(entry.get("set", "")) == set_name:
+                        if entry.get("set"):
+                            candidate_sets.append(str(entry["set"]).strip().lower())
+
+    for cand in candidate_sets:
+        if cand in blocked_stems:
+            row = blocked_stems[cand]
+            return design_qa.make_domain_error(
+                "UNSUPPORTED",
+                f"Blocked playback for managed {row.get('status')} action '{row.get('file')}'",
+                None,
+            )
+    return None
+
+
 def tool_photocraft_call(args: dict[str, Any]) -> dict[str, Any]:
     method = str(args.get("method") or "").strip()
     if not method:
@@ -986,6 +1129,33 @@ def tool_photocraft_call(args: dict[str, Any]) -> dict[str, Any]:
     params = args.get("params") or {}
     if not isinstance(params, dict):
         raise ValueError("params must be an object")
+
+    # T035: Guard generic dispatch for actions.load and actions.play on managed corpus entries.
+    if method == "actions.load":
+        raw_data = params.get("data")
+        if isinstance(raw_data, str) and raw_data.strip():
+            try:
+                decoded = base64.b64decode(raw_data, validate=True)
+            except Exception as exc:
+                raise ValueError(f"Invalid base64 actions.load payload: {exc}") from exc
+            err = _guard_managed_action_bytes(raw_bytes=decoded)
+            if err is not None:
+                return err
+    elif method == "actions.play":
+        act = params.get("action")
+        s_name = str(params.get("set") or "").strip()
+        avail = None
+        if isinstance(act, int) or isinstance(act, str):
+            try:
+                lr = CLIENT.execute("actions.list", {})
+                if lr.get("ok"):
+                    avail = lr.get("result")
+            except Exception:
+                avail = None
+        err = _guard_managed_action_playback(action_name=act, set_name=s_name, actions_library=avail)
+        if err is not None:
+            return err
+
     if method in PROTOCOL_METHODS:
         return CLIENT.call_protocol(method, params)
     return CLIENT.execute(method, params)
@@ -1048,7 +1218,11 @@ def tool_run_action(args: dict[str, Any]) -> dict[str, Any]:
             raise FileNotFoundError(f"ATN file not found: {atn_path}")
         if atn_path.suffix.lower() != ".atn":
             raise ValueError(f"Expected a .atn file, got '{atn_path.suffix}': {atn_path}")
-        b64 = base64.b64encode(atn_path.read_bytes()).decode("ascii")
+        raw_bytes = atn_path.read_bytes()
+        guard_err = _guard_managed_action_bytes(raw_bytes=raw_bytes, atn_path=atn_path)
+        if guard_err is not None:
+            return guard_err
+        b64 = base64.b64encode(raw_bytes).decode("ascii")
         load_params: dict[str, Any] = {"data": b64, "replace": replace}
         if set_name:
             load_params["set"] = set_name
@@ -1067,6 +1241,14 @@ def tool_run_action(args: dict[str, Any]) -> dict[str, Any]:
             "load": load_result,
             "actions_library": available,
         }
+
+    play_guard_err = _guard_managed_action_playback(
+        action_name=action_name,
+        set_name=set_name,
+        actions_library=available,
+    )
+    if play_guard_err is not None:
+        return play_guard_err
 
     play_params: dict[str, Any] = {"action": action_name}
     resolved_via_index: int | None = None
@@ -1124,11 +1306,19 @@ def tool_run_action(args: dict[str, Any]) -> dict[str, Any]:
 def tool_run_recipe(args: dict[str, Any]) -> dict[str, Any]:
     recipe_name = str(args.get("recipe_name") or "").strip()
     user_params = args.get("params") or {}
+    project_slug = str(args.get("project_slug") or "").strip()
     db = load_recipes()
     recipe = (db.get("recipes") or {}).get(recipe_name)
     if not recipe:
         available = sorted((db.get("recipes") or {}).keys())
         raise ValueError(f"Recipe '{recipe_name}' not found. Available: {available}")
+    recipe_project = str(recipe.get("project") or (recipe.get("provenance") or {}).get("project") or "").strip()
+    if recipe_project and project_slug and recipe_project != project_slug:
+        return design_qa.make_domain_error(
+            "DENIED",
+            f"Recipe '{recipe_name}' is scoped to project '{recipe_project}', not '{project_slug}'",
+            "studio_preflight",
+        )
 
     merged = dict(recipe.get("defaults") or {})
     merged.update(user_params)
@@ -1139,7 +1329,17 @@ def tool_run_recipe(args: dict[str, Any]) -> dict[str, Any]:
         action = str(step.get("tool") or step.get("method") or "")
         raw_p = step.get("params") or {}
         resolved_p = substitute_vars(raw_p, merged)
-        if action in ("add_styled_text_layer", "get_preview", "get_state", "open_file", "save_document", "run_action"):
+        if action in (
+            "add_styled_text_layer",
+            "get_preview",
+            "get_state",
+            "open_file",
+            "save_document",
+            "run_action",
+            "detect_overlaps",
+            "snap_to_safe_area",
+            "fit_text_to_box",
+        ):
             res = HANDLERS[action](resolved_p)
             step_ok = bool(res.get("ok", True)) if isinstance(res, dict) else True
             trace.append({"step": idx, "action": action, "ok": step_ok, "result": res})
@@ -1173,27 +1373,36 @@ def tool_save_learned_recipe(args: dict[str, Any]) -> dict[str, Any]:
     steps = args.get("steps")
     if not isinstance(steps, list) or not steps:
         raise ValueError("steps must be a non-empty list")
-    db = load_recipes()
-    db.setdefault("schema_version", 1)
-    recipes = db.setdefault("recipes", {})
-    recipes[name] = {
-        "description": str(args.get("description") or ""),
-        "notes": str(args.get("notes") or ""),
-        "defaults": args.get("defaults") or {},
-        "steps": steps,
-        "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-    }
-    atomic_write_json(RECIPES_FILE, db)
+    project_slug = str(args.get("project_slug") or "").strip()
+    with research_store.writer_lock(BRAIN_DIR):
+        db = load_recipes()
+        db.setdefault("schema_version", 2)
+        recipes = db.setdefault("recipes", {})
+        rec_obj: dict[str, Any] = {
+            "description": str(args.get("description") or ""),
+            "notes": str(args.get("notes") or ""),
+            "defaults": args.get("defaults") or {},
+            "steps": steps,
+            "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        }
+        if project_slug:
+            rec_obj["project"] = project_slug
+        recipes[name] = rec_obj
+        atomic_write_json(RECIPES_FILE, db)
+        total_recipes = len(recipes)
     memory_indexed = False
     memory_note = ""
     try:
+        meta: dict[str, Any] = {"recipe_name": name, "updated_at": rec_obj["updated_at"]}
+        if project_slug:
+            meta["project"] = project_slug
         mem_res = _memory_upsert_entry(
             kind="recipe",
             title=name,
             key_slug=f"recipe:{name}",
-            content=_recipe_to_memory_text(name, recipes[name]),
+            content=_recipe_to_memory_text(name, rec_obj),
             tags=["recipe", "learned"],
-            metadata={"recipe_name": name, "updated_at": recipes[name]["updated_at"]},
+            metadata=meta,
         )
         memory_indexed = bool(mem_res.get("ok"))
     except Exception as exc:
@@ -1202,7 +1411,7 @@ def tool_save_learned_recipe(args: dict[str, Any]) -> dict[str, Any]:
         "saved": True,
         "recipe": name,
         "path": str(RECIPES_FILE),
-        "total_recipes": len(recipes),
+        "total_recipes": total_recipes,
         "memory_indexed": memory_indexed,
     }
     if memory_note:
@@ -1938,6 +2147,7 @@ def _memory_upsert_entry(
 
 
 def _memory_reindex_brain() -> dict[str, Any]:
+    mem = _get_hybrid_memory()
     items: list[tuple[str, str, str, str, list[str], dict[str, Any], dict[str, Any] | None]] = []
     db = load_recipes()
     for name, rec in (db.get("recipes") or {}).items():
@@ -1949,15 +2159,54 @@ def _memory_reindex_brain() -> dict[str, Any]:
                 if isinstance(v, str) and v.startswith("#") and len(v) == 7
             ]
             vis_sig = hex_palette_to_signature(hex_colors) if hex_colors else None
+            meta: dict[str, Any] = {"recipe_name": name}
+            proj = str(rec.get("project") or (rec.get("provenance") or {}).get("project") or "").strip()
+            if proj:
+                meta["project"] = proj
+            if isinstance(rec.get("generation"), int):
+                meta["generation"] = rec["generation"]
             items.append((
                 "recipe",
                 name,
                 f"recipe:{name}",
                 _recipe_to_memory_text(name, rec),
                 ["recipe", "studio-brain"],
-                {"recipe_name": name},
+                meta,
                 vis_sig,
             ))
+    # Index approved v1 imported_skills/<id>.json
+    imported_dir = BRAIN_DIR / "imported_skills"
+    if imported_dir.is_dir():
+        for skill_file in sorted(imported_dir.glob("*.json")):
+            try:
+                doc = research_policy.parse_strict_json(skill_file.read_text(encoding="utf-8"))
+                ok_v1, _ = research_policy.validate_v1_document(doc, kind="imported_skill")
+                if not ok_v1:
+                    continue
+                sid = str(doc.get("id") or skill_file.stem)
+                tag = str(doc.get("tag") or "")
+                proj = str(doc.get("project") or "")
+                summary = str(doc.get("summary") or "")
+                meta = {
+                    "skill_id": sid,
+                    "tag": tag,
+                    "source_url": doc.get("source_url", ""),
+                    "license": doc.get("license", ""),
+                    "generation": int(doc.get("generation", 1)),
+                }
+                if proj:
+                    meta["project"] = proj
+                items.append((
+                    "skill",
+                    f"{tag}:{sid}" if tag else sid,
+                    f"skill:{sid}",
+                    f"Imported Skill ({tag}): {summary}",
+                    ["skill", "imported", tag] if tag else ["skill", "imported"],
+                    meta,
+                    None,
+                ))
+            except Exception:
+                continue
     profiles = _load_brand_profiles()
     for pname, prof in profiles.items():
         if isinstance(prof, dict):
@@ -1983,7 +2232,13 @@ def _memory_reindex_brain() -> dict[str, Any]:
                 {"profile_key": pname, "palette_60_30_10": pal},
                 vis_sig,
             ))
-    return _get_hybrid_memory().bulk_upsert(items)
+    res = mem.bulk_upsert(items)
+    try:
+        rec_res = research_store.reconcile_pending(BRAIN_DIR, mem)
+        res["reconciled_pending"] = rec_res
+    except Exception as exc:
+        res["reconcile_warning"] = str(exc)[:200]
+    return res
 
 
 def tool_memory_search_and_learn(args: dict[str, Any]) -> dict[str, Any]:
@@ -1992,6 +2247,7 @@ def tool_memory_search_and_learn(args: dict[str, Any]) -> dict[str, Any]:
     raw_q = args.get("query_or_entry")
     top_k = max(1, min(30, int(args.get("top_k", 5))))
     kind_filter = str(args.get("kind") or "").strip().lower()
+    project_slug = str(args.get("project_slug") or "").strip() or None
 
     if action == "stats":
         return mem.stats()
@@ -2024,6 +2280,8 @@ def tool_memory_search_and_learn(args: dict[str, Any]) -> dict[str, Any]:
             metadata = args.get("metadata") if isinstance(args.get("metadata"), dict) else {}
             key_slug = str(args.get("key_slug") or "").strip() or None
             vis_sig = args.get("visual_sig") if isinstance(args.get("visual_sig"), dict) else None
+        if project_slug and "project" not in metadata:
+            metadata = {**metadata, "project": project_slug}
         res = mem.upsert(
             kind=kind,
             title=title,
@@ -2042,7 +2300,7 @@ def tool_memory_search_and_learn(args: dict[str, Any]) -> dict[str, Any]:
             raise ValueError("query_or_entry must be a non-empty search string")
         if mem.stats().get("total_entries", 0) == 0:
             _memory_reindex_brain()
-        return mem.search(query=query, top_k=top_k, kind_filter=kind_filter)
+        return mem.search(query=query, top_k=top_k, kind_filter=kind_filter, project_slug=project_slug)
 
     raise ValueError(f"Unknown action '{action}'. Use one of: search, learn, list, delete, reindex_recipes, stats")
 
@@ -2290,7 +2548,10 @@ def tool_studio_preflight(args: dict[str, Any]) -> dict[str, Any]:
     memory_hits: list[dict[str, Any]] = []
     memory_warning = ""
     try:
-        mem_res = tool_memory_search_and_learn({"action": "search", "query_or_entry": task, "top_k": 5})
+        mem_args: dict[str, Any] = {"action": "search", "query_or_entry": task, "top_k": 5}
+        if project_slug:
+            mem_args["project_slug"] = project_slug
+        mem_res = tool_memory_search_and_learn(mem_args)
         memory_hits = mem_res.get("results") or []
     except Exception as exc:
         memory_warning = str(exc)[:240]
@@ -2312,8 +2573,16 @@ def tool_studio_preflight(args: dict[str, Any]) -> dict[str, Any]:
         except Exception as exc:
             project_context["error"] = str(exc)[:180]
 
-    # 4. Dynamic live capabilities (always derived from runtime registries)
-    recipes = sorted((load_recipes().get("recipes") or {}).keys())
+    # 4. Dynamic live capabilities (always derived from runtime registries; filter project-scoped recipes)
+    raw_recipes = load_recipes().get("recipes") or {}
+    recipes: list[str] = []
+    for rname, rec in sorted(raw_recipes.items()):
+        rproj = ""
+        if isinstance(rec, dict):
+            rproj = str(rec.get("project") or (rec.get("provenance") or {}).get("project") or "").strip()
+        if rproj and rproj != project_slug:
+            continue
+        recipes.append(rname)
     actions = sorted(p.name for p in ACTIONS_DIR.glob("*.atn")) if ACTIONS_DIR.is_dir() else []
     profiles = sorted(_load_brand_profiles().keys())
     local_fonts = list_local_font_files()
@@ -2349,6 +2618,180 @@ def tool_studio_preflight(args: dict[str, Any]) -> dict[str, Any]:
     if memory_warning:
         out["memory_warning"] = memory_warning
     return out
+
+
+# --------------------------------------------------------------------------- Phase 3 Design QA Humble Adapters
+
+_QA_EDIT_CHAIN = design_qa.EditChainState()
+_QA_SNAPSHOT_ADAPTER: qa_io.FileSnapshotAdapter | None = None
+
+
+def _get_snapshot_adapter() -> qa_io.FileSnapshotAdapter:
+    global _QA_SNAPSHOT_ADAPTER
+    if _QA_SNAPSHOT_ADAPTER is None or _QA_SNAPSHOT_ADAPTER._projects_dir != PROJECTS_DIR:
+        def _write_copy(dest_path: Path) -> None:
+            resp = CLIENT.call_protocol("app.save", {"path": str(dest_path)})
+            if not resp.get("ok"):
+                raise RuntimeError(f"Checkpoint copy failed: {resp.get('error')}")
+            if not dest_path.is_file() or dest_path.stat().st_size <= 0:
+                raise RuntimeError("Checkpoint copy produced missing or empty file")
+
+        def _restore_copy(src_path: Path) -> dict[str, Any]:
+            resp = CLIENT.call_protocol("app.open", {"path": str(src_path)})
+            if not resp.get("ok"):
+                raise RuntimeError(f"Restore open failed: {resp.get('error')}")
+            return {"ok": True, "path": str(src_path), "result": resp.get("result")}
+
+        _QA_SNAPSHOT_ADAPTER = qa_io.FileSnapshotAdapter(
+            projects_dir=PROJECTS_DIR,
+            write_copy_fn=_write_copy,
+            restore_fn=_restore_copy,
+        )
+    return _QA_SNAPSHOT_ADAPTER
+
+
+class _ServerRendererAdapter:
+    """Humble Object implementing design_qa.RendererPort over the live/headless CLIENT."""
+
+    def get_document_state(self) -> dict[str, Any]:
+        sess = CLIENT.call_protocol("session.inspect", {})
+        doc = CLIENT.call_protocol("document.inspect", {})
+        if not doc.get("ok"):
+            return {"has_document": False, "engine": PHOTOCRAFT_MODE}
+        res = doc.get("result") or {}
+        if not isinstance(res, dict):
+            return {"has_document": False, "engine": PHOTOCRAFT_MODE}
+        width = int(res.get("width") or 0)
+        height = int(res.get("height") or 0)
+        if width <= 0 or height <= 0:
+            return {"has_document": False, "engine": PHOTOCRAFT_MODE}
+        revision = str(res.get("revision") or res.get("id") or res.get("document_id") or f"{width}x{height}")
+        engine = str((sess.get("result") or {}).get("mode") or PHOTOCRAFT_MODE) if isinstance(sess.get("result"), dict) else PHOTOCRAFT_MODE
+        return {
+            "has_document": True,
+            "width": width,
+            "height": height,
+            "revision": revision,
+            "engine": engine,
+            "headless_isolated": engine.startswith("headless"),
+        }
+
+    def list_layers(self) -> list[design_qa.LayerInfo]:
+        resp = CLIENT.execute("layer.list", {})
+        if not resp.get("ok"):
+            return []
+        raw_layers = resp.get("result")
+        if isinstance(raw_layers, dict):
+            raw_layers = raw_layers.get("layers") or []
+        if not isinstance(raw_layers, list):
+            return []
+        layers: list[design_qa.LayerInfo] = []
+        for idx, entry in enumerate(raw_layers):
+            if not isinstance(entry, dict):
+                continue
+            lid = entry.get("id", entry.get("layer_id", idx + 1))
+            if not design_qa.is_valid_layer_id(lid):
+                continue
+            raw_bounds = entry.get("bounds")
+            box = design_qa.parse_box(raw_bounds) if raw_bounds is not None else None
+            if box is None and all(k in entry for k in ("x", "y", "width", "height")):
+                box = design_qa.parse_box([entry["x"], entry["y"], entry["width"], entry["height"]])
+            layers.append(
+                design_qa.LayerInfo(
+                    layer_id=lid,
+                    name=str(entry.get("name") or f"layer_{lid}"),
+                    visible=bool(entry.get("visible", True)),
+                    locked=bool(entry.get("locked", False)),
+                    is_background=bool(entry.get("is_background", False)),
+                    is_group=bool(entry.get("is_group", False)),
+                    bounds=box,
+                    kind=str(entry.get("kind") or entry.get("type") or "layer"),
+                    text=str(entry.get("text") or ""),
+                    font=str(entry.get("font") or ""),
+                    font_size=int(entry.get("font_size") or 0),
+                    direction=str(entry.get("direction") or ""),
+                    language=str(entry.get("language") or ""),
+                    has_effects=bool(entry.get("has_effects", False)),
+                )
+            )
+        return layers
+
+    def list_available_fonts(self) -> list[str]:
+        resp = CLIENT.execute("type.fonts", {})
+        fonts: list[str] = []
+        if resp.get("ok"):
+            res = resp.get("result")
+            if isinstance(res, dict) and isinstance(res.get("fonts"), list):
+                fonts.extend(str(f) for f in res["fonts"])
+            elif isinstance(res, list):
+                fonts.extend(str(f) for f in res)
+        for fpath in list_local_font_files():
+            stem = Path(fpath).stem
+            if stem not in fonts:
+                fonts.append(stem)
+        return fonts
+
+    def measure_text_bounds(
+        self,
+        layer: design_qa.LayerInfo,
+        size_px: int,
+        direction: str,
+        language: str,
+    ) -> design_qa.Box | None:
+        return None
+
+    def move_layer(self, layer_id: design_qa.LayerId, dx: int, dy: int) -> dict[str, Any]:
+        cmds = {c.get("id") for c in CLIENT.get_commands() if isinstance(c, dict)}
+        if "layer.translate" in cmds:
+            return CLIENT.execute("layer.translate", {"layer_id": layer_id, "dx": dx, "dy": dy})
+        return design_qa.make_domain_error("UNSUPPORTED", "Engine does not advertise layer.translate", None)
+
+    def set_text_size(
+        self,
+        layer_id: design_qa.LayerId,
+        size_px: int,
+        direction: str,
+        language: str,
+    ) -> dict[str, Any]:
+        cmds = {c.get("id") for c in CLIENT.get_commands() if isinstance(c, dict)}
+        if "type.set_size" in cmds:
+            return CLIENT.execute(
+                "type.set_size",
+                {"layer_id": layer_id, "size_px": size_px, "direction": direction, "language": language},
+            )
+        return design_qa.make_domain_error("UNSUPPORTED", "Engine does not advertise type.set_size", None)
+
+
+_QA_RENDERER = _ServerRendererAdapter()
+
+
+def tool_studio_get_instructions(args: dict[str, Any]) -> dict[str, Any]:
+    return design_qa.studio_get_instructions(
+        args,
+        brand_profiles=_load_brand_profiles(),
+        lessons_summary=_summarize_lessons_log(),
+        references=[
+            "STUDIO_CONSTITUTION.md",
+            "studio-brain/DESIGNER_AGENT.md",
+            "skills/photocraft-studio/references/research-qa.md",
+        ],
+    )
+
+
+def tool_detect_overlaps(args: dict[str, Any]) -> dict[str, Any]:
+    return design_qa.detect_overlaps(args, _QA_RENDERER)
+
+
+def tool_snap_to_safe_area(args: dict[str, Any]) -> dict[str, Any]:
+    return design_qa.snap_to_safe_area(args, _QA_RENDERER, _get_snapshot_adapter(), _QA_EDIT_CHAIN)
+
+
+def tool_fit_text_to_box(args: dict[str, Any]) -> dict[str, Any]:
+    return design_qa.fit_text_to_box(args, _QA_RENDERER, _get_snapshot_adapter(), _QA_EDIT_CHAIN)
+
+
+def tool_save_checkpoint(args: dict[str, Any]) -> dict[str, Any]:
+    return design_qa.save_checkpoint(args, _QA_RENDERER, _get_snapshot_adapter(), _QA_EDIT_CHAIN)
 
 
 # --------------------------------------------------------------------------- MCP registry
@@ -2680,6 +3123,80 @@ TOOLS: list[dict[str, Any]] = [
             "required": ["slug", "slides"],
         },
     },
+    {
+        "name": "studio_get_instructions",
+        "description": "Return compact studio constitution rules, gotchas, 60/30/10 brand palette HEX codes, fonts, and references (bounded to 4096 bytes).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "brand_profile": {"type": "string", "default": "default_dark", "description": "Brand profile ID."},
+                "zone": {"type": "string", "enum": ["ig_3_4", "ig_4_5", "reel_9_16", "yt_16_9"], "default": "ig_4_5"},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "detect_overlaps",
+        "description": "Detect positive-area overlaps between visible leaf layers including effects (read-only).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "ignore_ids": {
+                    "type": "array",
+                    "items": {"oneOf": [{"type": "string"}, {"type": "integer"}]},
+                    "default": [],
+                },
+                "min_area": {"type": "integer", "default": 1, "minimum": 1},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "snap_to_safe_area",
+        "description": "Plan or apply minimal-displacement snapping of a layer inside a platform safe zone without resizing.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "layer_id": {"oneOf": [{"type": "string"}, {"type": "integer"}]},
+                "zone": {"type": "string", "enum": ["ig_3_4", "ig_4_5", "reel_9_16", "yt_16_9"]},
+                "apply": {"type": "boolean", "default": False},
+                "checkpoint_id": {"type": "string"},
+            },
+            "required": ["layer_id", "zone"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "fit_text_to_box",
+        "description": "Find the largest feasible font size for shaped Arabic RTL or LTR text inside a box intersected with a platform safe zone.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "layer_id": {"oneOf": [{"type": "string"}, {"type": "integer"}]},
+                "box": {"type": "array", "items": {"type": "integer"}, "minItems": 4, "maxItems": 4},
+                "zone": {"type": "string", "enum": ["ig_3_4", "ig_4_5", "reel_9_16", "yt_16_9"]},
+                "min_px": {"type": "integer", "default": 8, "minimum": 1},
+                "apply": {"type": "boolean", "default": False},
+                "checkpoint_id": {"type": "string"},
+            },
+            "required": ["layer_id", "box", "zone"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "save_checkpoint",
+        "description": "Create a crash-safe, verified document snapshot and receipt before multi-step edits.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "request_id": {"type": "string"},
+                "project_slug": {"type": "string"},
+                "name": {"type": "string"},
+            },
+            "required": ["request_id", "project_slug", "name"],
+            "additionalProperties": False,
+        },
+    },
 ]
 
 HANDLERS = {
@@ -2705,7 +3222,112 @@ HANDLERS = {
     "remove_masked_object": tool_remove_masked_object,
     "match_reference_memory": tool_match_reference_memory,
     "build_carousel_deck": tool_build_carousel_deck,
+    "studio_get_instructions": tool_studio_get_instructions,
+    "detect_overlaps": tool_detect_overlaps,
+    "snap_to_safe_area": tool_snap_to_safe_area,
+    "fit_text_to_box": tool_fit_text_to_box,
+    "save_checkpoint": tool_save_checkpoint,
 }
+
+
+# --------------------------------------------------------------------------- standardized domain failure normalization
+
+_KNOWN_ERROR_CODES: frozenset[str] = frozenset({
+    "INVALID_INPUT",
+    "DENIED",
+    "PREFLIGHT_REQUIRED",
+    "LOCAL_MATCH",
+    "CONFLICT",
+    "NO_RESULT",
+    "RATE_LIMIT",
+    "UNAVAILABLE",
+    "TIMEOUT",
+    "INTERNAL",
+    "NO_DOCUMENT",
+    "LAYER_NOT_FOUND",
+    "NO_FIT",
+    "FONT_MISSING",
+    "UNSUPPORTED",
+    "CHECKPOINT_REQUIRED",
+    "RESTORE_FAILED",
+})
+
+_SENSITIVE_PATH_RE = re.compile(r"(?:[A-Za-z]:\\[^\s'\"]+|/(?:home|Users|tmp|var|etc|root)/[^\s'\"]+)")
+
+
+def _sanitize_error_message(raw: Any) -> str:
+    txt = str(raw or "Tool execution failed")
+    txt = txt.splitlines()[0] if txt else "Tool execution failed"
+    txt = _SENSITIVE_PATH_RE.sub("[path]", txt)
+    txt = re.sub(r"[\x00-\x1f\x7f]", " ", txt).strip()
+    return txt[:240] or "Tool execution failed"
+
+
+def _infer_error_code_and_hint(exc_or_msg: Any, tool_name: str) -> tuple[str, str | None]:
+    msg = str(exc_or_msg or "")
+    low = msg.lower()
+    if isinstance(exc_or_msg, FileNotFoundError):
+        return "INVALID_INPUT", "open_file" if tool_name == "open_file" else None
+    if isinstance(exc_or_msg, ValueError):
+        return "INVALID_INPUT", None
+    if isinstance(exc_or_msg, TimeoutError):
+        return "TIMEOUT", "get_state"
+    if isinstance(exc_or_msg, PermissionError):
+        return "DENIED", None
+    if "no document" in low or "open a document" in low:
+        return "NO_DOCUMENT", "open_file"
+    if "layer not found" in low:
+        return "LAYER_NOT_FOUND", "get_state"
+    if "checkpoint" in low:
+        return "CHECKPOINT_REQUIRED", "save_checkpoint"
+    if "font" in low and ("missing" in low or "not found" in low):
+        return "FONT_MISSING", "search_fonts"
+    if "unsupported" in low:
+        return "UNSUPPORTED", None
+    if "conflict" in low:
+        return "CONFLICT", None
+    if "control token" in low or "unreachable" in low or "connection refused" in low:
+        return "UNAVAILABLE", "studio_preflight"
+    return "INTERNAL", "studio_preflight" if tool_name != "studio_preflight" else None
+
+
+def _normalize_failure_payload(
+    *,
+    raw_result: dict[str, Any] | None = None,
+    exc: Exception | None = None,
+    tool_name: str = "",
+) -> dict[str, Any]:
+    if raw_result is not None:
+        raw_code = str(raw_result.get("code") or "").strip().upper()
+        raw_msg = raw_result.get("message") or raw_result.get("error") or "Operation failed"
+        if raw_code in _KNOWN_ERROR_CODES:
+            code = raw_code
+            default_hint = None
+        else:
+            code, default_hint = _infer_error_code_and_hint(raw_msg, tool_name)
+        msg = _sanitize_error_message(raw_msg)
+        hint = raw_result.get("suggested_next_tool", default_hint)
+        if not isinstance(hint, str) or hint not in HANDLERS:
+            hint = None
+        out = dict(raw_result)
+        out["ok"] = False
+        out["code"] = code
+        out["message"] = msg
+        out["suggested_next_tool"] = hint
+        out["error"] = msg
+        return out
+
+    code, hint = _infer_error_code_and_hint(exc, tool_name)
+    msg = _sanitize_error_message(exc)
+    if hint not in HANDLERS:
+        hint = None
+    return {
+        "ok": False,
+        "code": code,
+        "message": msg,
+        "suggested_next_tool": hint,
+        "error": msg,
+    }
 
 
 # --------------------------------------------------------------------------- stdio MCP loop
@@ -2760,6 +3382,17 @@ def handle_message(msg: dict[str, Any]) -> None:
             return
         try:
             res = handler(targs)
+            if isinstance(res, dict) and res.get("ok") is False:
+                norm = _normalize_failure_payload(raw_result=res, tool_name=tname)
+                send_json({
+                    "jsonrpc": "2.0",
+                    "id": mid,
+                    "result": {
+                        "content": [{"type": "text", "text": json.dumps(norm, ensure_ascii=False)}],
+                        "isError": True,
+                    },
+                })
+                return
             send_json({
                 "jsonrpc": "2.0",
                 "id": mid,
@@ -2769,11 +3402,12 @@ def handle_message(msg: dict[str, Any]) -> None:
                 },
             })
         except Exception as exc:
+            norm = _normalize_failure_payload(exc=exc, tool_name=tname)
             send_json({
                 "jsonrpc": "2.0",
                 "id": mid,
                 "result": {
-                    "content": [{"type": "text", "text": json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)}],
+                    "content": [{"type": "text", "text": json.dumps(norm, ensure_ascii=False)}],
                     "isError": True,
                 },
             })

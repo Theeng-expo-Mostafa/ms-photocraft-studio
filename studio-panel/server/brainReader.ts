@@ -18,6 +18,7 @@ export interface RecipeSummary {
   stepsCount: number;
   steps: Array<Record<string, unknown>>;
   updatedAt?: string;
+  project?: string;
 }
 
 export interface BrandProfileSummary {
@@ -69,12 +70,21 @@ function readJsonFile<T>(filePath: string, fallback: T): T {
   }
 }
 
-export function listRecipes(): RecipeSummary[] {
+export function listRecipes(projectSlug?: string): RecipeSummary[] {
   const db = readJsonFile<{ recipes?: Record<string, Record<string, unknown>> }>(RECIPES_FILE, {});
   const map = db.recipes || {};
-  return Object.entries(map).map(([name, rec]) => {
+  const results: RecipeSummary[] = [];
+  for (const [name, rec] of Object.entries(map)) {
+    const scopeProject = typeof rec.project === 'string' && rec.project.trim() ? rec.project.trim() : undefined;
+    const isScoped = name.startsWith('scout_') || Boolean(scopeProject);
+    if (isScoped) {
+      // Keep project-scoped scout_<id> recipes strictly isolated to their owning project.
+      if (!projectSlug || !scopeProject || scopeProject !== projectSlug) {
+        continue;
+      }
+    }
     const steps = Array.isArray(rec.steps) ? (rec.steps as Array<Record<string, unknown>>) : [];
-    return {
+    results.push({
       name,
       description: String(rec.description || ''),
       notes: String(rec.notes || ''),
@@ -82,8 +92,10 @@ export function listRecipes(): RecipeSummary[] {
       stepsCount: steps.length,
       steps,
       updatedAt: rec.updated_at ? String(rec.updated_at) : undefined,
-    };
-  });
+      ...(scopeProject ? { project: scopeProject } : {}),
+    });
+  }
+  return results;
 }
 
 export function listBrandProfiles(): BrandProfileSummary[] {

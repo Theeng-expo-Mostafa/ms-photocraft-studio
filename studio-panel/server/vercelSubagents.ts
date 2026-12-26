@@ -6,6 +6,13 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { ensureInsideRoot, isSensitivePath } from './paths.js';
+import {
+  CANONICAL_TECHNIQUE_TAGS,
+  ID_REGEX,
+  SAFE_ZONES,
+  makeResearchError,
+} from './researchPolicy.js';
+import type { ResearchScoutService } from './researchScout.js';
 import { getSecretValue } from './secretsStore.js';
 
 export const MAX_SUBAGENT_RETRIES = 2;
@@ -438,16 +445,23 @@ export function buildDirectVercelModel(opts: {
   return { model: openai.chat(modelId), provider, modelId };
 }
 
+export interface VercelSubagentsServerOptions {
+  readonly researchService?: ResearchScoutService;
+  readonly jobKey?: string;
+}
+
 /**
- * In-process SDK MCP server exposing Vercel AI SDK subagents to the Main Claude Brain.
- * Zero extra OS process overhead, zero main-model token waste for routing/vision/QA.
+ * In-process SDK MCP server exposing Vercel AI SDK subagents and Research Scout tools to the Main Claude Brain.
+ * Zero extra OS process overhead, zero web/shell/file tools exposed.
  */
-export function createVercelSubagentsMcpServer() {
+export function createVercelSubagentsMcpServer(options: VercelSubagentsServerOptions = {}) {
+  const { researchService, jobKey } = options;
+
   return createSdkMcpServer({
     name: 'vercel-subagents',
     version: '2.0.0',
     instructions:
-      'Fast, low-cost Vercel AI SDK subagents for request routing, 8-axis vision forensics, and visual QA review.',
+      'Fast, low-cost Vercel AI SDK subagents for request routing, 8-axis vision forensics, visual QA review, and gated research scout/watchlist sync.',
     tools: [
       tool(
         'vercel_fast_router',
@@ -492,6 +506,57 @@ export function createVercelSubagentsMcpServer() {
           return {
             isError: !res.ok,
             content: [{ type: 'text', text: JSON.stringify(res, null, 2) }],
+          };
+        },
+      ),
+      tool(
+        'research_scout',
+        'Run gated visual inspiration scout (Pinterest -> Behance -> Google) only after trusted studio_preflight confirms a missing local technique.',
+        {
+          request_id: z.string().regex(ID_REGEX),
+          project_slug: z.string().regex(ID_REGEX),
+          task: z.string().min(1).max(240),
+          need: z.enum(CANONICAL_TECHNIQUE_TAGS),
+          brand_profile: z.string().regex(ID_REGEX),
+          zone: z.enum(SAFE_ZONES),
+        },
+        async (args) => {
+          if (!researchService) {
+            const err = makeResearchError('UNAVAILABLE', 'Research scout service is not wired', null);
+            return {
+              isError: true,
+              content: [{ type: 'text', text: JSON.stringify(err) }],
+            };
+          }
+          const res = await researchService.runScout(args, { jobKey });
+          return {
+            isError: !res.ok,
+            content: [{ type: 'text', text: JSON.stringify(res) }],
+          };
+        },
+      ),
+      tool(
+        'watchlist_sync',
+        'Sync inert technique candidates from the reviewed 9-repository GitHub watchlist only after trusted studio_preflight confirms a gap.',
+        {
+          request_id: z.string().regex(ID_REGEX),
+          project_slug: z.string().regex(ID_REGEX),
+          task: z.string().min(1).max(240),
+          need: z.enum(CANONICAL_TECHNIQUE_TAGS),
+          repo: z.string().min(3).max(160).optional(),
+        },
+        async (args) => {
+          if (!researchService) {
+            const err = makeResearchError('UNAVAILABLE', 'Watchlist sync service is not wired', null);
+            return {
+              isError: true,
+              content: [{ type: 'text', text: JSON.stringify(err) }],
+            };
+          }
+          const res = await researchService.runWatchlistSync(args, { jobKey });
+          return {
+            isError: !res.ok,
+            content: [{ type: 'text', text: JSON.stringify(res) }],
           };
         },
       ),

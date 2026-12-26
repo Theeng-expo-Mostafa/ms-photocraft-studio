@@ -1,0 +1,35 @@
+{
+  "absent_capabilities": [
+    "live_photocraft_desktop_tcp_7878",
+    "windows_directml_onnx",
+    "native_rust_photocraft_cli_binary"
+  ],
+  "capabilities": {
+    "cli_binary_available": false,
+    "document_identity": "revision_and_layer_fingerprint",
+    "isolated_copy": "verified_sibling_staging_dir",
+    "live_engine_reachable": false,
+    "shaped_rtl_measurement": "pil_fallback_or_engine_probe"
+  },
+  "default_mode": "live",
+  "os": "linux",
+  "probe_mode": "read_only_offline",
+  "safe_zones": [
+    "ig_3_4",
+    "ig_4_5",
+    "reel_9_16",
+    "yt_16_9"
+  ],
+  "supported_commands": {
+    "actions_list": "actions.list",
+    "actions_load": "actions.load",
+    "actions_play": "actions.play",
+    "app_open": "app.open",
+    "app_save": "app.save",
+    "document_inspect": "document.inspect",
+    "layer_list": "layer.list",
+    "session_inspect": "session.inspect",
+    "type_fonts": "type.fonts"
+  },
+  "version": 1
+}

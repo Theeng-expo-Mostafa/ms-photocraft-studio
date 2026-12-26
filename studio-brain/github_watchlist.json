@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "repositories": [
+    {
+      "repo": "adobe/skills",
+      "license": "Apache-2.0",
+      "paths": [
+        "README.md",
+        "plugins/creative-cloud/adobe-for-creativity/skills/adobe-stock-search-and-license/SKILL.md"
+      ]
+    },
+    {
+      "repo": "higgsfield-ai/skills",
+      "license": "MIT",
+      "paths": [
+        "README.md",
+        "higgsfield-brandkit/SKILL.md"
+      ]
+    },
+    {
+      "repo": "alisaitteke/photoshop-mcp",
+      "license": "MIT",
+      "paths": [
+        "README.md",
+        "skills/photoshop-recipes/SKILL.md"
+      ]
+    },
+    {
+      "repo": "francisanderson/photoshop-mcp",
+      "license": "MIT",
+      "paths": [
+        "README.md"
+      ]
+    },
+    {
+      "repo": "Immersive-Media-Technologies/photoshop-mcp-imt",
+      "license": "Apache-2.0",
+      "paths": [
+        "README.md"
+      ]
+    },
+    {
+      "repo": "mikechambers/adb-mcp",
+      "license": "MIT",
+      "paths": [
+        "README.md"
+      ]
+    },
+    {
+      "repo": "storytold/photocraft",
+      "license": "MIT OR Apache-2.0",
+      "paths": [
+        "README.md"
+      ]
+    },
+    {
+      "repo": "sbaril/Photoshop-Scripts",
+      "license": "MIT",
+      "paths": [
+        "README.md",
+        "Actions/Dimension-v01.atn",
+        "Actions/Firefly-Actions.atn",
+        "Actions/Frequency-Separation.atn",
+        "Actions/Generative-Upscale-Bypass-4096px-Limit/Generative-Upscale-Bypass-4096px-Limit.atn",
+        "Actions/Generative-Upscale-Bypass-4096px-Limit/Generative-Upscale-Bypass-4K-Limit-Topaz.atn",
+        "Actions/Harmonize-Enhancement.atn",
+        "Actions/Photo-v01.atn",
+        "Actions/Quick-Object-Extraction.atn"
+      ]
+    },
+    {
+      "repo": "bjango/Bjango-Actions",
+      "license": "BSD-3-Clause",
+      "paths": [
+        "Readme.md",
+        "Bjango Actions.atn",
+        "Bjango Adjustment Actions.atn",
+        "Bjango Scale Actions.atn"
+      ]
+    }
+  ]
+}

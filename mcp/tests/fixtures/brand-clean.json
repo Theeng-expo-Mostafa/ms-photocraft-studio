@@ -1,0 +1,53 @@
+{
+  "profile": "default_dark",
+  "slides": [
+    {
+      "id": "slide_01",
+      "width": 1080,
+      "height": 1350,
+      "zone": "ig_4_5",
+      "colors": [
+        {"hex": "#0F172A", "pixels": 600000},
+        {"hex": "#CBD5E1", "pixels": 300000},
+        {"hex": "#38BDF8", "pixels": 100000}
+      ],
+      "fonts": ["IBM Plex Sans Arabic"],
+      "grade": ["curves:s_subtle", "lut:clean_dark_v1"],
+      "anchors": {
+        "left": 100,
+        "logo_x": 100,
+        "logo_y": 150,
+        "number_y": 1100,
+        "footer_y": 1140
+      },
+      "critical": [
+        [100, 150, 860, 400],
+        [100, 1080, 860, 90]
+      ]
+    },
+    {
+      "id": "slide_02",
+      "width": 1080,
+      "height": 1350,
+      "zone": "ig_4_5",
+      "colors": [
+        {"hex": "#0F172A", "pixels": 620000},
+        {"hex": "#CBD5E1", "pixels": 290000},
+        {"hex": "#38BDF8", "pixels": 90000}
+      ],
+      "fonts": ["IBM Plex Sans Arabic", "Amiri"],
+      "grade": ["curves:s_subtle", "lut:clean_dark_v1"],
+      "anchors": {
+        "left": 102,
+        "logo_x": 98,
+        "logo_y": 151,
+        "number_y": 1100,
+        "footer_y": 1142
+      },
+      "critical": [
+        [100, 150, 860, 380],
+        [100, 1080, 860, 90]
+      ]
+    }
+  ]
+}

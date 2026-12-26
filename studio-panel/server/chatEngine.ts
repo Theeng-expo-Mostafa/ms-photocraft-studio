@@ -12,6 +12,8 @@ import {
 } from './claudeHarness.js';
 import type { McpManager } from './mcpManager.js';
 import { PHOTOCRAFT_ROOT } from './paths.js';
+import { snapshotFromRawPreflight, type PreflightSnapshot } from './researchPolicy.js';
+import type { ResearchScoutService } from './researchScout.js';
 import {
   buildDirectVercelModel,
   DEFAULT_ROUTER_MODELS,
@@ -500,15 +502,29 @@ function normalizeEngine(raw?: string): ChatEngineType {
   return 'local-studio';
 }
 
-export async function runChat(req: ChatRequest, mcp: McpManager): Promise<ChatResponse> {
+export async function runChat(
+  req: ChatRequest,
+  mcp: McpManager,
+  opts: { researchService?: ResearchScoutService; jobKey?: string } = {},
+): Promise<ChatResponse> {
   const trace: ToolTraceItem[] = [];
   const lastUser = [...req.messages].reverse().find((m) => m.role === 'user')?.content?.trim() || '';
+  const projectSlug = (req.projectSlug || '').trim();
+  const jobKey = opts.jobKey ?? `chat:${projectSlug || 'default'}:${Date.now()}`;
 
   // 1. Run <1s fast pre-router + mandatory studio_preflight in parallel.
   const [routeDecision, preflight] = await Promise.all([
     fastPreRoute(lastUser, { hasReferenceAnalysis: Boolean(req.referenceAnalysis) }),
     gatherPreflightContext(req, mcp, trace),
   ]);
+
+  // Decode trusted snapshot ONLY from raw preflightData (never from summaryText).
+  const preflightSnapshot: PreflightSnapshot | null = snapshotFromRawPreflight(
+    preflight.preflightData,
+    projectSlug,
+    lastUser.slice(0, 240),
+    Date.now(),
+  );
 
   const requestedEngine = normalizeEngine(req.engine);
   const extraContext = buildContextBlocks(req, preflight.preflightData, routeDecision);
@@ -526,6 +542,10 @@ export async function runChat(req: ChatRequest, mcp: McpManager): Promise<ChatRe
       mcpManager: mcp,
       extraContext,
       preflightAlreadyDone: preflight.info.ok,
+      preflightSnapshot,
+      projectSlug: projectSlug || undefined,
+      researchService: opts.researchService,
+      jobKey,
     });
 
     for (const step of harnessRes.loggedSteps) {

@@ -91,13 +91,15 @@ Keep **all** headlines, logos, CTAs, and critical faces strictly inside the safe
 
 ---
 
-## 7. Visual Review Loop (Mandatory Before Finishing)
+## 7. Visual Review & QA Loop (Mandatory Before Finishing)
 
-1. After each major layout, cutout, or typography stage, call **`get_preview()`**.
-2. Inspect:
+1. Start with **`studio_preflight()`** and **`studio_get_instructions()`**. Invoke **`@research-scout`** only when local preflight confirms a genuine technique gap (never bypass preflight or promote unreviewed outputs).
+2. Before any multi-step layout or typography mutation, call **`save_checkpoint()`** so rollback is always guaranteed.
+3. Run deterministic QA checks: **`detect_overlaps()`**, **`snap_to_safe_area()`**, and **`fit_text_to_box()`** (preserving Arabic RTL logical text without clipping).
+4. After each major layout, cutout, or typography stage, call **`get_preview()`** and inspect:
    - Contrast & legibility (Arabic glyphs connected, no clipping or awkward Latin wrapping)
    - Safe-zone compliance (especially YouTube bottom-right badge and Reels/TikTok side rails)
    - Lighting & shadow direction consistency across subject and background
    - `60/30/10` visual balance and whitespace breathing room
-3. Fix defects immediately before saving final `.psd`/`.pcraft` and PNG export.
-4. Persist successful workflows via `save_learned_recipe()` and `sync_project_memory()`.
+5. For multi-slide decks, run `scripts/validate_brand_consistency.py --input <deck.json> --json` and fix all findings before saving final `.psd`/`.pcraft` and PNG export.
+6. Persist validated workflows via `save_learned_recipe()` and `sync_project_memory()`.

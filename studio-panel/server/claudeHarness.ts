@@ -18,6 +18,8 @@ import {
   isSensitivePath,
 } from './paths.js';
 import { getEnabledSdkPlugins } from './pluginsManager.js';
+import type { PreflightSnapshot } from './researchPolicy.js';
+import type { ResearchScoutService } from './researchScout.js';
 import { getSecretValue } from './secretsStore.js';
 import { createVercelSubagentsMcpServer } from './vercelSubagents.js';
 
@@ -93,25 +95,65 @@ const DESIGN_EDIT_TOOLS = new Set([
   'save_document',
 ]);
 
+const CONDITIONAL_MUTATING_TOOLS = new Set([
+  'snap_to_safe_area',
+  'fit_text_to_box',
+]);
+
+const READ_ONLY_PHOTOCRAFT_COMMANDS = new Set([
+  'document.inspect',
+  'layer.list',
+  'session.inspect',
+  'type.fonts',
+  'app.version',
+  'actions.list',
+]);
+
 export interface LoggedToolStep {
   timestamp: string;
   tool: string;
+  server?: string;
   args: Record<string, unknown>;
+  ok?: boolean;
   durationMs?: number;
 }
 
 export interface HarnessSessionState {
   preflightDone: boolean;
+  preflightSnapshot?: PreflightSnapshot | null;
   previewReviewed: boolean;
+  lastPreviewSha256?: string;
+  lastPreviewEditsCount: number;
+  qaPassedForPreviewSha256?: string;
   designEditsCount: number;
+  checkpointRequired: boolean;
+  checkpointVerified: boolean;
+  checkpointId?: string;
+  checkpointNeededForFollowUp: boolean;
+  incomplete: boolean;
+  promotionForbidden: boolean;
+  projectSlug?: string;
+  jobKey?: string;
   loggedSteps: LoggedToolStep[];
 }
 
-export function createHarnessSessionState(): HarnessSessionState {
+export function createHarnessSessionState(
+  projectSlug?: string,
+  opts: { requireCheckpoint?: boolean; jobKey?: string } = {},
+): HarnessSessionState {
   return {
     preflightDone: false,
+    preflightSnapshot: null,
     previewReviewed: false,
+    lastPreviewEditsCount: 0,
     designEditsCount: 0,
+    checkpointRequired: Boolean(opts.requireCheckpoint),
+    checkpointVerified: false,
+    checkpointNeededForFollowUp: false,
+    incomplete: false,
+    promotionForbidden: false,
+    projectSlug,
+    jobKey: opts.jobKey,
     loggedSteps: [],
   };
 }
@@ -233,12 +275,126 @@ export function buildNativeSubagents(): Record<string, AgentDefinition> {
       tools: ['mcp__photocraft__get_preview', 'mcp__photocraft__get_state', 'mcp__vercel-subagents__vercel_qa_reviewer'],
       disallowedTools: [...DISALLOWED_CODING_TOOLS],
     },
+    'research-scout': {
+      description: 'Discovers public visual inspiration or syncs inert watchlist candidates only after studio_preflight confirms a local gap.',
+      prompt:
+        'You are the gated research scout. Call research_scout or watchlist_sync ONLY for a confirmed local gap. Return compact linked notes, brand HEX roles, and all three anti-copy changes. Never invent sources or execute remote content.',
+      model: 'haiku',
+      tools: [
+        'mcp__vercel-subagents__research_scout',
+        'mcp__vercel-subagents__watchlist_sync',
+      ],
+      disallowedTools: [...DISALLOWED_CODING_TOOLS],
+    },
   };
 }
 
+export function parseMcpToolName(toolName: string): { server: string | null; tool: string } {
+  const m = toolName.match(/^mcp__((?:(?!__).)+)__(.+)$/);
+  if (m) {
+    return { server: m[1], tool: m[2] };
+  }
+  return { server: null, tool: toolName };
+}
+
 function stripMcpPrefix(toolName: string): string {
-  const m = toolName.match(/^mcp__(?:(?!__).)+__(.+)$/);
-  return m ? m[1] : toolName;
+  return parseMcpToolName(toolName).tool;
+}
+
+const SENSITIVE_ARG_KEY_RE = /token|secret|password|authorization|bearer|cookie|api[_-]?key|auth/i;
+const BRIEF_ARG_KEY_RE = /^(task|brief|prompt|content|designMd|design_md|query_or_entry|text|instruction)$/i;
+const SECRET_VALUE_RE = /(sk-ant-[A-Za-z0-9_-]{8,}|sk-or-[A-Za-z0-9_-]{8,}|oc_sk_[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{12,}|Bearer\s+\S+)/g;
+
+export function redactToolArgs(args: Record<string, unknown>): Record<string, unknown> {
+  const redactValue = (key: string, val: unknown): unknown => {
+    if (SENSITIVE_ARG_KEY_RE.test(key)) {
+      return '[REDACTED]';
+    }
+    if (typeof val === 'string') {
+      if (BRIEF_ARG_KEY_RE.test(key)) {
+        return `[REDACTED_TEXT len=${val.length}]`;
+      }
+      return val.replace(SECRET_VALUE_RE, '[REDACTED]');
+    }
+    if (Array.isArray(val)) {
+      return val.slice(0, 16).map((item) => redactValue(key, item));
+    }
+    if (val && typeof val === 'object') {
+      const nested: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+        nested[k] = redactValue(k, v);
+      }
+      return nested;
+    }
+    return val;
+  };
+
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(args)) {
+    out[k] = redactValue(k, v);
+  }
+  return out;
+}
+
+function isMutatingToolCall(shortName: string, toolInput: unknown): boolean {
+  if (CONDITIONAL_MUTATING_TOOLS.has(shortName)) {
+    const obj = toolInput && typeof toolInput === 'object' ? (toolInput as Record<string, unknown>) : {};
+    return obj.apply === true;
+  }
+  if (!DESIGN_EDIT_TOOLS.has(shortName)) return false;
+  if (shortName === 'photocraft_call') {
+    const obj = toolInput && typeof toolInput === 'object' ? (toolInput as Record<string, unknown>) : {};
+    const cmd = typeof obj.command === 'string' ? obj.command.trim() : '';
+    if (READ_ONLY_PHOTOCRAFT_COMMANDS.has(cmd)) return false;
+  }
+  return true;
+}
+
+function decodeHookToolResponse(raw: unknown): { ok: boolean; data: Record<string, unknown> | null } {
+  if (raw === null || raw === undefined) {
+    return { ok: false, data: null };
+  }
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return { ok: false, data: null };
+      }
+      const obj = parsed as Record<string, unknown>;
+      return { ok: obj.ok !== false && obj.isError !== true, data: obj };
+    } catch {
+      return { ok: false, data: null };
+    }
+  }
+  if (typeof raw === 'object' && !Array.isArray(raw)) {
+    const obj = raw as Record<string, unknown>;
+    if (obj.isError === true) {
+      return { ok: false, data: obj };
+    }
+    if (Array.isArray(obj.content)) {
+      const firstText = obj.content.find(
+        (c): c is { type?: string; text?: string } => Boolean(c) && typeof c === 'object' && typeof (c as { text?: unknown }).text === 'string',
+      );
+      if (firstText?.text) {
+        try {
+          const inner = JSON.parse(firstText.text);
+          if (inner && typeof inner === 'object' && !Array.isArray(inner)) {
+            const innerObj = inner as Record<string, unknown>;
+            return { ok: innerObj.ok !== false && innerObj.isError !== true, data: innerObj };
+          }
+          return { ok: false, data: null };
+        } catch {
+          return { ok: false, data: null };
+        }
+      }
+      return { ok: false, data: null };
+    }
+    if (typeof obj.ok === 'boolean') {
+      return { ok: obj.ok, data: obj };
+    }
+    return { ok: true, data: obj };
+  }
+  return { ok: false, data: null };
 }
 
 function extractPathStrings(value: unknown, out: string[] = []): string[] {
@@ -278,11 +434,18 @@ function persistToolLog(entry: LoggedToolStep): void {
 export function buildHarnessHooks(
   session: HarnessSessionState,
   rootDir: string = PHOTOCRAFT_ROOT,
+  opts: { requireCheckpoint?: boolean } = {},
 ): Partial<Record<HookEvent, HookCallbackMatcher[]>> {
+  const enforceCheckpoint = opts.requireCheckpoint ?? session.checkpointRequired;
+
   const preToolUse: HookCallback = async (input) => {
     if (input.hook_event_name !== 'PreToolUse') return {};
     const toolName = input.tool_name || '';
-    const shortName = stripMcpPrefix(toolName);
+    const { server, tool: shortName } = parseMcpToolName(toolName);
+    const toolInput =
+      input.tool_input && typeof input.tool_input === 'object'
+        ? (input.tool_input as Record<string, unknown>)
+        : {};
 
     // 1. Block reading/writing sensitive secret paths.
     const paths = extractPathStrings(input.tool_input);
@@ -295,11 +458,44 @@ export function buildHarnessHooks(
       }
     }
 
-    // 2. Enforce studio_preflight before design edit tools.
-    if (DESIGN_EDIT_TOOLS.has(shortName) && !session.preflightDone) {
+    // 2. Enforce full server identity for research bridge tools and block premature delegation/calls.
+    if (shortName === 'research_scout' || shortName === 'watchlist_sync') {
+      if (server !== 'vercel-subagents') {
+        return denyPreToolUse(
+          `Blocked untrusted server '${server ?? 'none'}' for '${shortName}'. Only 'vercel-subagents' is permitted.`,
+        );
+      }
+      if (!session.preflightDone) {
+        return denyPreToolUse(
+          `studio_preflight is mandatory before invoking '${shortName}'. Call studio_preflight first.`,
+        );
+      }
+    }
+
+    if (toolName === 'Agent' || shortName === 'Agent') {
+      const subagentType = String(toolInput.subagent_type || toolInput.agent || toolInput.name || '').trim();
+      if (subagentType === 'research-scout' && !session.preflightDone) {
+        return denyPreToolUse(
+          'Cannot delegate to research-scout before trusted studio_preflight completes.',
+        );
+      }
+    }
+
+    // 3. Enforce studio_preflight before mutating design tools (including generic mutating photocraft_call).
+    const mutating = isMutatingToolCall(shortName, toolInput);
+    if (mutating && !session.preflightDone) {
       return denyPreToolUse(
         `studio_preflight is mandatory before calling '${shortName}'. Call studio_preflight first.`,
       );
+    }
+
+    // 4. Enforce verified checkpoint before first mutation of a planned sequence or unplanned follow-up edits.
+    if (mutating && enforceCheckpoint) {
+      if (!session.checkpointVerified || session.checkpointNeededForFollowUp) {
+        return denyPreToolUse(
+          `Verified save_checkpoint is required before mutating via '${shortName}'. Call save_checkpoint first.`,
+        );
+      }
     }
 
     return {};
@@ -307,26 +503,65 @@ export function buildHarnessHooks(
 
   const postToolUse: HookCallback = async (input) => {
     if (input.hook_event_name !== 'PostToolUse') return {};
-    const shortName = stripMcpPrefix(input.tool_name || '');
-    const args =
+    const { server, tool: shortName } = parseMcpToolName(input.tool_name || '');
+    const rawArgs =
       input.tool_input && typeof input.tool_input === 'object'
         ? (input.tool_input as Record<string, unknown>)
         : {};
+    const redactedArgs = redactToolArgs(rawArgs);
+    const decoded = decodeHookToolResponse(input.tool_response);
 
-    if (shortName === 'studio_preflight') {
+    const isTrustedPhotocraft = server === 'photocraft' || server === null;
+    const isTrustedVercel = server === 'vercel-subagents';
+
+    if (shortName === 'studio_preflight' && isTrustedPhotocraft && decoded.ok && decoded.data) {
       session.preflightDone = true;
     }
-    if (shortName === 'get_preview' || shortName === 'vercel_qa_reviewer') {
-      session.previewReviewed = true;
+
+    if (shortName === 'save_checkpoint' && isTrustedPhotocraft && decoded.ok && decoded.data) {
+      const cpId = typeof decoded.data.checkpoint_id === 'string' ? decoded.data.checkpoint_id.trim() : '';
+      if (cpId) {
+        session.checkpointId = cpId;
+        session.checkpointVerified = true;
+        session.checkpointNeededForFollowUp = false;
+      }
     }
-    if (DESIGN_EDIT_TOOLS.has(shortName)) {
+
+    if (isMutatingToolCall(shortName, rawArgs) && isTrustedPhotocraft && decoded.ok) {
       session.designEditsCount += 1;
+      // Every successful edit invalidates prior preview reviews and QA verdicts.
+      session.previewReviewed = false;
+      session.qaPassedForPreviewSha256 = undefined;
+    }
+
+    if (shortName === 'get_preview' && isTrustedPhotocraft && decoded.ok && decoded.data) {
+      session.previewReviewed = true;
+      session.lastPreviewEditsCount = session.designEditsCount;
+      const hashCandidate = decoded.data.sha256 ?? decoded.data.preview_sha256;
+      if (typeof hashCandidate === 'string' && /^[0-9a-f]{64}$/.test(hashCandidate)) {
+        session.lastPreviewSha256 = hashCandidate;
+      }
+      if (session.designEditsCount > 0) {
+        session.checkpointNeededForFollowUp = true;
+      }
+    }
+
+    if (shortName === 'vercel_qa_reviewer' && isTrustedVercel && decoded.ok && decoded.data) {
+      const passed = decoded.data.passed !== false;
+      if (passed && session.lastPreviewEditsCount === session.designEditsCount) {
+        session.previewReviewed = true;
+        if (session.lastPreviewSha256) {
+          session.qaPassedForPreviewSha256 = session.lastPreviewSha256;
+        }
+      }
     }
 
     const step: LoggedToolStep = {
       timestamp: new Date().toISOString(),
       tool: shortName,
-      args,
+      ...(server ? { server } : {}),
+      args: redactedArgs,
+      ok: decoded.ok,
       durationMs: input.duration_ms,
     };
     session.loggedSteps.push(step);
@@ -337,13 +572,18 @@ export function buildHarnessHooks(
 
   const stopHook: HookCallback = async (input) => {
     if (input.hook_event_name !== 'Stop') return {};
-    // Avoid infinite loops if the stop hook already prompted once.
-    if (input.stop_hook_active) return {};
-    if (session.designEditsCount >= 2 && !session.previewReviewed) {
+    const needsReview = session.designEditsCount > 0 && !session.previewReviewed;
+    if (needsReview) {
+      if (input.stop_hook_active) {
+        // Repeated stop without fresh review: mark incomplete and forbid promotion.
+        session.incomplete = true;
+        session.promotionForbidden = true;
+        return {};
+      }
       return {
         decision: 'block' as const,
         reason:
-          'Visual QA required before finishing multi-step design edits: call get_preview and verify the result first.',
+          'Visual QA required before finishing design edits: call get_preview and verify the fresh render first.',
       };
     }
     return {};
@@ -366,6 +606,8 @@ export function buildClaudeQueryOptions(params: {
   modelOverride?: string;
   maxTurns?: number;
   maxBudgetUsd?: number;
+  researchService?: ResearchScoutService;
+  jobKey?: string;
 }): ClaudeQueryOptions {
   const profile = CLAUDE_PROVIDER_PROFILES[params.profileId];
   const env = buildProfileEnv(params.profileId, {
@@ -375,7 +617,10 @@ export function buildClaudeQueryOptions(params: {
   });
 
   const externalServers = params.mcpManager.buildSdkMcpServers();
-  const vercelServer = createVercelSubagentsMcpServer();
+  const vercelServer = createVercelSubagentsMcpServer({
+    researchService: params.researchService,
+    jobKey: params.jobKey ?? params.session.jobKey,
+  });
   const mcpServers: Record<string, SdkMcpServerConfig> = {
     ...externalServers,
     'vercel-subagents': vercelServer,
@@ -397,7 +642,9 @@ export function buildClaudeQueryOptions(params: {
     allowedTools,
     mcpServers,
     agents: buildNativeSubagents(),
-    hooks: buildHarnessHooks(params.session, PHOTOCRAFT_ROOT),
+    hooks: buildHarnessHooks(params.session, PHOTOCRAFT_ROOT, {
+      requireCheckpoint: params.session.checkpointRequired,
+    }),
     plugins,
     maxTurns: params.maxTurns ?? DEFAULT_MAX_TURNS,
     maxBudgetUsd: params.maxBudgetUsd ?? DEFAULT_MAX_BUDGET_USD,
@@ -419,6 +666,10 @@ export async function runClaudeHarnessChat(params: {
   mcpManager: McpManager;
   extraContext?: string[];
   preflightAlreadyDone?: boolean;
+  preflightSnapshot?: PreflightSnapshot | null;
+  projectSlug?: string;
+  researchService?: ResearchScoutService;
+  jobKey?: string;
 }): Promise<{
   ok: boolean;
   profile: ClaudeProfileId;
@@ -430,8 +681,15 @@ export async function runClaudeHarnessChat(params: {
 }> {
   const profileId = resolveProfileId(params.profileId);
   const profile = CLAUDE_PROVIDER_PROFILES[profileId];
-  const session = createHarnessSessionState();
+  const session = createHarnessSessionState(params.projectSlug, {
+    requireCheckpoint: true,
+    jobKey: params.jobKey,
+  });
   session.preflightDone = Boolean(params.preflightAlreadyDone);
+  session.preflightSnapshot = params.preflightSnapshot ?? null;
+  if (params.researchService && params.jobKey && params.preflightSnapshot) {
+    params.researchService.reservePreflight(params.jobKey, params.preflightSnapshot);
+  }
 
   if (!profile.usesLocalSettings) {
     const token = params.apiKey || getSecretValue('ANTHROPIC_AUTH_TOKEN');
@@ -455,6 +713,8 @@ export async function runClaudeHarnessChat(params: {
     baseUrlOverride: params.baseUrl,
     authTokenOverride: params.apiKey,
     modelOverride: params.model,
+    researchService: params.researchService,
+    jobKey: params.jobKey,
   });
 
   let finalText = '';
