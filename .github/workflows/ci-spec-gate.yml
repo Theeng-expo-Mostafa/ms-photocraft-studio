@@ -60,6 +60,7 @@ jobs:
               (re.compile(r"(^|/)node_modules/"), "Forbidden node_modules/ tracked in git"),
               (re.compile(r"^studio-panel/dist/"), "Forbidden studio-panel/dist/ tracked in git"),
               (re.compile(r"^studio-brain/vector-memory/.*\.sqlite"), "Forbidden sqlite DB tracked in git"),
+              (re.compile(r"\.(exe|dll)$", re.IGNORECASE), "Forbidden Windows binary (.exe/.dll) tracked in git"),
           ]
           for path in tracked:
               for rx, msg in forbidden_patterns:
@@ -71,6 +72,7 @@ jobs:
           key_prefixes = [
               "sk" + "-ant-" + r"[A-Za-z0-9_-]{12,}",
               "sk" + "-or-" + r"[A-Za-z0-9_-]{12,}",
+              "oc" + "_sk_" + r"[A-Za-z0-9_-]{12,}",
               "AI" + "za" + r"[0-9A-Za-z_-]{20,}",
           ]
           secret_rx = re.compile("|".join(key_prefixes))
@@ -171,13 +173,13 @@ jobs:
             echo "No test script defined in studio-panel/package.json; skipping npm test."
           fi
 
-      - name: 4. Python mcp & studio-brain compile + unit tests
+      - name: 4. Python mcp, studio-brain & scripts compile + unit tests
         shell: bash
         run: |
           set -euo pipefail
           python3 -m py_compile mcp/server.py
 
-          mapfile -t EXTRA_PY < <(find mcp studio-brain -maxdepth 3 -type f -name '*.py' 2>/dev/null | sort || true)
+          mapfile -t EXTRA_PY < <(find mcp studio-brain scripts -maxdepth 3 -type f -name '*.py' 2>/dev/null | sort || true)
           if [[ "${#EXTRA_PY[@]}" -gt 0 ]]; then
             echo "Compiling ${#EXTRA_PY[@]} Python files..."
             python3 -m py_compile "${EXTRA_PY[@]}"

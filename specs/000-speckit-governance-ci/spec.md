@@ -2,7 +2,7 @@
 
 **Feature Branch**: `000-speckit-governance-ci`  
 **Created**: 2026-12-26  
-**Status**: Draft  
+**Status**: Completed (Verified)  
 **Input**: Phase 0 governance bootstrap to install GitHub Spec Kit (`specify-cli` + bundled `git` extension), mirror studio laws into `.specify/memory/constitution.md`, persist the binding Master Roadmap in `PLAN.md`, and enforce automated checks via `.github/workflows/ci-spec-gate.yml`.
 
 ## User Scenarios & Testing *(mandatory)*

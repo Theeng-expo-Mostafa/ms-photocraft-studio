@@ -38,7 +38,7 @@
   - Load `fastembed` lazily as a singleton only when locally cached (never crash offline).
   - On 2 GB RAM Linux hosts, never run `cargo build --release -p photocraft`; restrict Rust checks to `cargo fmt --check` and single-threaded `cargo check -p <small-crate> -j 1` with `CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 RUSTFLAGS="-C debuginfo=0"`.
 - **Secret & Forbidden-File Hygiene:**
-  - Never commit, print, or log `PhotoCraftData/.env.local`, `PhotoCraftData/control.token`, `*higgsfield*.json`, API keys (`sk-ant-...`, `sk-or-...`, `AIza...`), or private tokens.
+  - Never commit, print, or log `PhotoCraftData/.env.local`, `PhotoCraftData/control.token`, `*higgsfield*.json`, API keys (`sk-ant-...`, `sk-or-...`, `oc_sk_...`, `AIza...`), or private tokens.
   - Never commit `.local-bin/`, `.local-web/`, `studio-brain/vector-memory/models/`, `studio-brain/vector-memory/*.sqlite*`, `node_modules/`, `studio-panel/dist/`, `PhotoCraftData/`, `mobde3/`, `PhotoCraft-Mobde3.exe`, or `projects/*` (except `.gitkeep`).
 
 ### V. Designer-Only Sandbox & Visual Review Loop

@@ -29,43 +29,43 @@
 
 ---
 
-## Phase 0 — `000-speckit-governance-ci` (Active Bootstrap)
+## Phase 0 — `000-speckit-governance-ci` (Completed & Verified)
 
 - **Repository:** `Theeng-expo-Mostafa/ms-photocraft-studio`
-- **Branch:** `000-speckit-governance-ci` (branched from `origin/main`)
+- **Branch:** `000-speckit-governance-ci` (branched from `origin/main`, CI Run `51897827829` passed green)
 - **Spec:** `specs/000-speckit-governance-ci/spec.md`
 - **Deliverables:**
   1. Install and initialize GitHub Spec Kit (`specify-cli` + bundled `git` extension) with `branch_numbering: sequential`.
   2. Author `.specify/memory/constitution.md` aligned with `STUDIO_CONSTITUTION.md` and `AGENT_HANDOFF.md`.
   3. Persist `PLAN.md` (this roadmap) and `specs/000-speckit-governance-ci/spec.md`.
   4. Add `.github/workflows/ci-spec-gate.yml` enforcing:
-     - Secret & forbidden-file audit + zero `torch`/`tensorflow`/`jax` imports + `SKILL.md < 8,192` bytes.
+     - Secret & forbidden-file audit (including `oc_sk_`, `sk-ant-`, `sk-or-`, `AIza`, `.exe`/`.dll`) + zero `torch`/`tensorflow`/`jax` imports + `SKILL.md < 8,192` bytes.
      - 1:1 `specs/<branch>/spec.md` verification for numbered branches.
      - `studio-panel`: `npm ci`, `typecheck` (or `npx tsc --noEmit`), `build`, and `test` (when defined).
-     - Python `mcp/` and `studio-brain/` syntax compile + `mcp/tests` unittest discovery (when present).
-  5. Validate locally, commit, push, and verify green CI on `000-speckit-governance-ci`.
+     - Python `mcp/`, `studio-brain/`, and `scripts/` syntax compile + `mcp/tests` unittest discovery (when present).
+  5. Validate locally, commit, push, verify green CI, and merge to `main` so all agents inherit Spec Kit immediately.
 
 ---
 
-## Phase 1 — `feat/ms-studio-panel-audit-cli` (Windows Rust Desktop & CLI)
+## Phase 1 — `feat/ms-studio-panel-audit-cli` (Windows Rust Desktop & CLI — CI Running)
 
 - **Repository:** `Theeng-expo-Mostafa/photocraft` (separate from Phase 0)
-- **Branch:** `feat/ms-studio-panel-audit-cli` (`main` untouched)
+- **Branch:** `feat/ms-studio-panel-audit-cli` (`main` untouched; UI v2 @ `3f7b780c2f`, CI push trigger @ `d8fc1f3de`, Run `51890374536`)
 - **Deliverables:**
-  - Trigger `.github/workflows/build-ms-photocraft.yml` on `windows-latest` (16 GB RAM GitHub runner).
+  - Trigger `.github/workflows/build-ms-photocraft.yml` on `windows-latest` (16 GB RAM GitHub runner) via branch-scoped `push` trigger without touching `main`.
   - Produce verified `MS-PhotoCraft-win-x64` artifact containing both non-empty executables:
     - `MS-PhotoCraft.exe`
     - `photocraft-cli.exe`
-  - Preserve `--control 7878`, `--control-token-file`, `portable.txt`, `CRAFT_FONT_STORE`, and right-hand Arabic RTL `MS Studio Panel`.
+  - Preserve `--control 7878`, `--control-token-file`, `portable.txt`, `CRAFT_FONT_STORE`, and right-hand 5-tab Bold Arabic RTL `MS Studio Panel`.
 
 ---
 
-## Phase 2 — `001-rust-first-claude-harness` (Hybrid Claude Agent SDK + Vercel AI SDK & MCP Expansion)
+## Phase 2 — `001-rust-first-claude-harness` (Hybrid Claude Agent SDK + Vercel AI SDK & MCP Expansion — Implemented on `feat/rust-first-claude-harness` @ `32d0f3a`, Awaiting Phase 4 Windows E2E)
 
 - **Repository:** `Theeng-expo-Mostafa/ms-photocraft-studio`
-- **Legacy Reference Branch:** `feat/rust-first-claude-harness` (to be reconciled into spec-governed PR flow without rewriting history)
+- **Active Feature Branch:** `feat/rust-first-claude-harness` (`32d0f3a` — 22 MCP tools, 14/14 TS tests, 5/5 Python tests, Peak RSS `~102 MB`; held from merging to `main` until Phase 4 Windows E2E verification)
 - **Scope:**
-  - **Rust-First Backend (`studio-panel/`):** Remove legacy React/Vite web frontend and `@opencode-ai/sdk`; expose lean REST API on `http://127.0.0.1:8080` matching the native Rust `MS Studio Panel` contract.
+  - **Rust-First Backend (`studio-panel/`):** Remove legacy React/Vite web frontend and `@opencode-ai/sdk`; expose lean REST API on `http://127.0.0.1:8080` matching the native Rust `MS Studio Panel` contract (`3f7b780c2f`).
   - **Hybrid Agent Harness:**
     - Main brain via `@anthropic-ai/claude-agent-sdk` with 4 switchable provider profiles (`opencode-go`, `opencode-console`, `openrouter`, `local-claude`), secrets strictly in `PhotoCraftData/.env.local`.
     - Designer-only sandbox (`disallowedTools: ["Bash", "Edit", "Write", "NotebookEdit"]`) and `PreToolUse` / `PostToolUse` / `Stop` hooks.
@@ -74,19 +74,28 @@
     - Offline-safe hybrid memory (local-cache-only `fastembed`, SQLite FTS5/TF-IDF, PIL visual signatures `< 20 ms`, `< 1.2 GB` Peak RSS).
     - `studio-brain/DESIGNER_AGENT.md` graphic designer constitution.
     - Expanded MCP tools (`search_free_assets`, `insert_asset_layer`, `remove_masked_object`, `match_reference_memory`, `build_carousel_deck`, structured `init_design_project`).
-  - **Gate:** Full `ci-spec-gate.yml` pass + unit/integration test coverage.
+  - **Gate:** Full `ci-spec-gate.yml` pass + unit/integration test coverage + Phase 4 Windows E2E verification before merging to `main`.
 
 ---
 
-## Phase 3 — `002-research-scout-qa-atn` (`@research-scout` + Design QA Tools + `.atn` Library)
+## Phase 3 — `002-research-scout-qa-atn` (`@research-scout` + Design QA Tools + Full Open-Source `.atn` Library)
 
 - **Repository:** `Theeng-expo-Mostafa/ms-photocraft-studio`
 - **Branch / Spec:** `002-research-scout-qa-atn` -> `specs/002-research-scout-qa-atn/spec.md`
 - **Scope:**
-  - `@research-scout` workflow for design trend research, asset licensing checks, and structured reference briefs.
-  - Automated Design QA tools (safe-zone overlay validator, WCAG contrast checker, font-pair & 60/30/10 palette audit, Arabic RTL wrapping check).
-  - Curated, MIT/BSD-licensed `.atn` action pack expansion with metadata index and automated smoke validation in headless CLI mode.
-  - Zero heavy ML frameworks; keep Peak RSS `< 1.2 GB`.
+  1. **`@research-scout` Subagent & `studio-brain/github_watchlist.json`:**
+     - **Trigger Rule:** Always check local memory/recipes/actions via `studio_preflight` first; invoke `@research-scout` only when visual inspiration or a missing skill/workflow is required.
+     - **Track 1 — Visual Inspiration Priority (Strict Order):** `1. Pinterest (site:pinterest.com)` -> `2. Behance (site:behance.net)` -> `3. Google`, returning compact JSON (composition notes, suggested `60/30/10` HEX palette, source links, and mandatory **3-Point Anti-Copy** adaptation).
+     - **Track 2 — Live GitHub Skills & Actions Watchlist:** Read-only safe ingestion (`.md`, `.atn`, `.json` knowledge files ONLY — never executing untrusted remote scripts/code) from trusted open-source repos in `studio-brain/github_watchlist.json`: `adobe/skills`, `higgsfield-ai/skills`, `alisaitteke/photoshop-mcp`, `francisanderson/photoshop-mcp`, `Immersive-Media-Technologies/photoshop-mcp-imt`, `mikechambers/adb-mcp`, `sbaril/Photoshop-Scripts`, `bjango/Bjango-Actions`, and `storytold/photocraft`.
+     - **Auto-Evolving Brain:** Adapt discovered techniques to PhotoCraft commands, verify with `get_preview`, and persist validated recipes/skills into `studio-brain/imported_skills/` or `studio-brain/learned_recipes.json` with source URL, license, and timestamp.
+  2. **5 High-Impact Design QA & Reliability MCP Tools (`mcp/server.py`) + Brand Consistency Validator:**
+     - `studio_get_instructions` (single-call constitution + gotchas + palettes/fonts primer, inspired by `adb-mcp`).
+     - `detect_overlaps`, `snap_to_safe_area`, and `fit_text_to_box` (adapted from `francisanderson/photoshop-mcp` for Arabic RTL safety).
+     - `save_checkpoint` (rollback snapshot before multi-step edits) + unified structured error envelope `{ok: false, code, message, suggested_next_tool}` (inspired by `photoshop-mcp-imt`).
+     - `scripts/validate_brand_consistency.py` auditing `60/30/10` palettes, 1–2 font limit, uniform grading, Grid Anchors, and platform Safe Zones.
+  3. **Full Open-Source `.atn` Action Corpus (`studio-brain/actions/`, `< 0.9 MB` total):**
+     - Import and attribute remaining MIT/BSD/Unlicense `.atn` packs (`sbaril/Photoshop-Scripts`, `bjango/Bjango-Actions`, `BKWLD/photoshop-actions`, `damsmcfly/photoshop-cleaner-trimmer`, `overbyte/photoshop-gif-creator-script`, `uclagamelab/AlphaUtilityAdditions`, `mrijk/atntools`) in `ATTRIBUTION.md` and `studio-brain/actions/MANIFEST.json`.
+  - **Gate:** Full `ci-spec-gate.yml` pass + unit tests for `@research-scout` priority order, safe-ingestion guard, QA tools, and `.atn` manifest; zero heavy ML frameworks; Peak RSS `< 1.2 GB`.
 
 ---
 
