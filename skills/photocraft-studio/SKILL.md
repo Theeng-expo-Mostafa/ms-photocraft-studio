@@ -20,7 +20,7 @@ description: Drive PhotoCraft 0.24.6 (PHOTOCRAFT_MODE=auto: live TCP 127.0.0.1:7
 ## 22 MCP Tools (`photocraft-mcp`)
 1. `studio_preflight(task, project_slug="", include_commands_filter="")` — **Mandatory Step #1.** Runtime mode/connectivity/RSS, top hybrid memory hits, `lessons_log.md`, `DESIGN.md`, and dynamic registries.
 2. `get_state()` — Session, canvas size, layer tree, `CRAFT_FONT_STORE` summary.
-3. `get_preview(output_path, mode="canvas", include_base64=false)` — Composite PNG (`mobde3.export` M3RG -> Pillow) or `mode="ui"`.
+3. `get_preview(output_path, mode="canvas", include_base64=false)` — Composite PNG (scoped `app.save` in live mode; `doc.render` headless) or `mode="ui"`.
 4. `open_file(path)` / 5. `save_document(path)` — Open/save editable `.psd`/`.psb`/`.pcraft`.
 6. `search_fonts(query, source="all")` — Local `CRAFT_FONT_STORE` + Arabic-priority Google Fonts.
 7. `install_font(font_name, weights=["Regular","Bold"], target="custom")` — Validated TTF/OTF download into `fonts/custom/`.

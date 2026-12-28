@@ -16,7 +16,6 @@ import re
 import shutil
 import socket
 import sqlite3
-import struct
 import subprocess
 import sys
 import tempfile
@@ -668,40 +667,29 @@ def _render_preview(args: dict[str, Any]) -> dict[str, Any]:
             res["base64_png"] = base64.b64encode(out_path.read_bytes()).decode("ascii")
         return res
 
-    # Canvas composite export via mobde3.export (capability-safe M3RG RGBA -> PNG).
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    m3rg = DATA_DIR / f"_preview_{os.getpid()}_{int(time.time() * 1000)}.m3rg"
-    try:
-        exp = CLIENT.execute("mobde3.export", {
-            "path": str(m3rg),
-            "source": "composite",
-            "composite": True,
-            "region": "canvas",
-        })
+    # The native desktop exports a capability-scoped PNG via app.save. Stage
+    # it beside the destination so failed exports cannot replace the last preview.
+    with tempfile.TemporaryDirectory(prefix=".preview-", dir=out_path.parent) as staging:
+        preview_path = Path(staging) / "canvas.png"
+        exp = CLIENT.call_protocol("app.save", {"path": str(preview_path)})
         if not exp.get("ok"):
-            raise RuntimeError(f"mobde3.export failed: {exp.get('error')}")
-        data = m3rg.read_bytes()
-        if len(data) < 12 or data[:4] != b"M3RG":
-            raise RuntimeError("Invalid M3RG header returned by mobde3.export")
-        w, h = struct.unpack("<II", data[4:12])
-        expected = 12 + w * h * 4
-        if len(data) < expected:
-            raise RuntimeError(f"Truncated M3RG payload: got {len(data)}, expected {expected}")
-        img = Image.frombuffer("RGBA", (w, h), data[12:expected], "raw", "RGBA", 0, 1).copy()
-        img.save(out_path, "PNG")
-        res = {
-            "path": str(out_path),
-            "width": w,
-            "height": h,
-            "bytes": out_path.stat().st_size,
-            "source": "composite",
-        }
-        if include_b64:
-            res["base64_png"] = base64.b64encode(out_path.read_bytes()).decode("ascii")
-        return res
-    finally:
-        if m3rg.exists():
-            m3rg.unlink(missing_ok=True)
+            raise RuntimeError(f"Canvas export failed: {exp.get('error')}")
+        with Image.open(preview_path) as img:
+            if img.format != "PNG":
+                raise OSError("Canvas export is not a PNG")
+            w, h = img.size
+            img.verify()
+        preview_path.replace(out_path)
+    res = {
+        "path": str(out_path),
+        "width": w,
+        "height": h,
+        "bytes": out_path.stat().st_size,
+        "source": "composite",
+    }
+    if include_b64:
+        res["base64_png"] = base64.b64encode(out_path.read_bytes()).decode("ascii")
+    return res
 
 
 def tool_search_fonts(args: dict[str, Any]) -> dict[str, Any]:
@@ -2843,7 +2831,7 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "get_preview",
-        "description": "Export a PNG preview of the current canvas composite (via mobde3.export + Pillow) or full UI window (mode='ui').",
+        "description": "Export a PNG preview of the current canvas composite (via scoped desktop PNG export or headless doc.render) or full UI window (mode='ui').",
         "inputSchema": {
             "type": "object",
             "properties": {
