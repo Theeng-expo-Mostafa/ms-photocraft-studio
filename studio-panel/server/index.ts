@@ -19,7 +19,6 @@ import {
 import { CHAT_PROVIDER_PRESETS, runChat, type ChatRequest } from './chatEngine.js';
 import {
   CLAUDE_PROVIDER_PROFILES,
-  getLastSuccessfulSequence,
   testClaudeAgentProfile,
 } from './claudeHarness.js';
 import { McpManager } from './mcpManager.js';
@@ -366,6 +365,7 @@ export function createApp(mcp: McpManager, options: CreateAppOptions = {}) {
   });
 
   // Legacy JSON parser for existing routes (e.g. /api/reference/analyze base64 uploads).
+  app.use('/api/reference/analyze', express.json({ limit: '17mb' }));
   app.use(express.json({ limit: '15mb' }));
 
   // Minimal JSON status endpoint (no legacy React/Vite UI or PhotoCraft Web iframe).
@@ -586,26 +586,47 @@ export function createApp(mcp: McpManager, options: CreateAppOptions = {}) {
       res.status(400).json({ ok: false, error: parsed.error.message });
       return;
     }
+    const { filename, dataBase64, nColors, runOcr } = parsed.data;
+    const ext = path.extname(filename).toLowerCase();
+    const encoded = dataBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
+    if (!['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif'].includes(ext)
+        || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded) || encoded.length % 4 !== 0) {
+      res.status(400).json({ ok: false, error: 'Choose a supported image with valid base64 data' });
+      return;
+    }
+    const bytes = Buffer.from(encoded, 'base64');
+    if (bytes.length === 0 || bytes.length > 12 * 1024 * 1024) {
+      res.status(413).json({ ok: false, error: 'Reference file exceeds 12 MiB or is empty' });
+      return;
+    }
+    let uploaded: string | undefined;
     try {
       fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-      const rawExt = path.extname(parsed.data.filename).toLowerCase();
-      const ext = ['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif'].includes(rawExt) ? rawExt : '.png';
-      const base = path.basename(parsed.data.filename, rawExt).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'ref';
-      const fileName = `${Date.now()}-${base}${ext}`;
-      const targetPath = ensureInsideRoot(path.join(UPLOADS_DIR, fileName));
-      const cleanB64 = parsed.data.dataBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
-      fs.writeFileSync(targetPath, Buffer.from(cleanB64, 'base64'));
-      const relPath = path.relative(PHOTOCRAFT_ROOT, targetPath).split(path.sep).join('/');
-
+      const target = ensureInsideRoot(path.join(UPLOADS_DIR, `${crypto.randomUUID()}${ext}`));
+      fs.writeFileSync(target, bytes, { flag: 'wx' });
+      uploaded = target;
+      const relPath = path.relative(PHOTOCRAFT_ROOT, target).split(path.sep).join('/');
       const result = await mcp.callTool('analyze_reference_image', {
-        image_path: relPath,
-        n_colors: parsed.data.nColors,
-        run_ocr: parsed.data.runOcr,
-        ocr_langs: 'ara+eng',
+        image_path: relPath, n_colors: nColors, run_ocr: runOcr, ocr_langs: 'ara+eng',
       });
-      res.json({ ...result, uploadedPath: relPath });
+      const analysis = result.data as { ok?: boolean; width?: number; height?: number } | null;
+      if (!result.ok || analysis?.ok !== true || !Number.isInteger(analysis.width) || !Number.isInteger(analysis.height)
+          || (analysis.width ?? 0) <= 0 || (analysis.height ?? 0) <= 0) {
+        res.json({ ok: false, error: 'Reference analysis failed or returned invalid dimensions' });
+        return;
+      }
+      res.json({ ok: true, data: analysis, uploadedPath: relPath });
+      uploaded = undefined; // The successful reference remains available within the Studio root.
     } catch (err) {
       res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    } finally {
+      if (uploaded) {
+        try {
+          fs.unlinkSync(uploaded);
+        } catch (error) {
+          console.warn('[studio-panel] A failed reference upload could not be removed:', (error as NodeJS.ErrnoException).code);
+        }
+      }
     }
   });
 
@@ -809,70 +830,71 @@ export function createApp(mcp: McpManager, options: CreateAppOptions = {}) {
       return;
     }
     const d = parsed.data;
-    const steps =
-      d.steps && d.steps.length > 0
-        ? d.steps
-        : getLastSuccessfulSequence().map((s) => ({ tool: s.tool, params: s.args }));
-
-    if (steps.length === 0) {
-      steps.push({ tool: 'get_state', params: {} });
-    }
-
+    const steps = d.steps ?? [];
     const results: Record<string, unknown> = {};
+    let recipeSaved = false;
+    let tasteSaved = false;
+    let projectSynced = false;
+    let recipeIndexed = true;
     try {
-      const saveRes = await mcp.callTool('save_learned_recipe', {
-        name: d.recipeName,
-        description: d.description,
-        notes: d.notes,
-        defaults: d.defaults,
-        steps,
-      });
-      results.save_learned_recipe = saveRes.data;
-
-      const lessonContent =
-        d.lessonText.trim() || `Learned design taste '${d.recipeName}': ${d.description || d.notes}`.trim();
+      const safeSlug = sanitizeSlug(d.projectSlug);
+      const lessonContent = d.lessonText.trim() || d.description.trim() || d.notes.trim();
+      if (!lessonContent) {
+        res.status(400).json({ ok: false, error: 'Enter a taste or lesson to save' });
+        return;
+      }
+      // Only explicit recipe steps belong here; a global previous tool trace is not a recipe.
+      if (steps.length > 0) {
+        const saved = await mcp.callTool('save_learned_recipe', {
+          name: d.recipeName, description: d.description, notes: d.notes,
+          defaults: d.defaults, steps, project_slug: safeSlug,
+        });
+        results.save_learned_recipe = saved.data;
+        const receipt = saved.data as { saved?: boolean; memory_indexed?: boolean } | null;
+        recipeSaved = saved.ok && receipt?.saved === true;
+        if (!recipeSaved) throw new Error('Recipe was not saved');
+        recipeIndexed = receipt?.memory_indexed === true;
+      }
       const memRes = await mcp.callTool('memory_search_and_learn', {
-        action: 'learn',
-        kind: 'style',
-        title: d.recipeName,
-        key_slug: `taste:${d.recipeName}`,
-        tags: d.tags,
-        query_or_entry: lessonContent,
-        metadata: { defaults: d.defaults, projectSlug: d.projectSlug },
+        action: 'learn', kind: 'style', title: d.recipeName,
+        key_slug: `taste:${safeSlug}:${d.recipeName}`, tags: d.tags,
+        query_or_entry: lessonContent, project_slug: safeSlug,
+        metadata: { defaults: d.defaults, project: safeSlug },
       });
       results.memory_search_and_learn = memRes.data;
-
-      const safeSlug = sanitizeSlug(d.projectSlug);
+      tasteSaved = memRes.ok && (memRes.data as { ok?: boolean } | null)?.ok === true;
+      if (!tasteSaved) throw new Error('Style memory was not saved');
       const projPath = path.join(PHOTOCRAFT_ROOT, 'projects', safeSlug);
       if (!fs.existsSync(projPath)) {
-        results.init_design_project = (
-          await mcp.callTool('init_design_project', {
-            slug: safeSlug,
-            title: safeSlug,
-            platform: d.platform,
-            brand_profile: d.brandProfile,
-          })
-        ).data;
+        const init = await mcp.callTool('init_design_project', {
+          slug: safeSlug, title: safeSlug, platform: d.platform, brand_profile: d.brandProfile,
+        });
+        results.init_design_project = init.data;
+        if (!init.ok || (init.data as { ok?: boolean } | null)?.ok !== true) throw new Error('Project initialization failed');
       }
-
-      const syncRes = await mcp.callTool('sync_project_memory', {
+      const sync = await mcp.callTool('sync_project_memory', {
         slug: safeSlug,
-        summary: `Saved recipe '${d.recipeName}' and recorded style preference in hybrid memory.`,
+        summary: recipeSaved ? `Saved recipe '${d.recipeName}' and style preference.` : `Saved style preference '${d.recipeName}'.`,
         design_md_update: d.designMdUpdate,
         run_graphify: true,
       });
-      results.sync_project_memory = syncRes.data;
-
+      results.sync_project_memory = sync.data;
+      projectSynced = sync.ok && (sync.data as { ok?: boolean } | null)?.ok === true;
+      const ok = tasteSaved && projectSynced && recipeIndexed;
       res.json({
-        ok: true,
-        recipe: d.recipeName,
-        projectSlug: safeSlug,
-        stepsCount: steps.length,
-        results,
-        recipes: listRecipes(),
+        ok, tasteSaved, recipeSaved, projectSynced, recipeIndexed,
+        message: ok
+          ? recipeSaved ? 'Taste and recipe saved' : 'Taste saved; no explicit recipe steps supplied'
+          : 'Taste saved, but recipe indexing or project synchronization was incomplete',
+        recipe: recipeSaved ? d.recipeName : null, projectSlug: safeSlug, stepsCount: steps.length, results,
       });
     } catch (err) {
-      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err), results });
+      res.json({
+        ok: false, tasteSaved, recipeSaved, projectSynced, recipeIndexed,
+        error: err instanceof Error ? err.message : String(err),
+        message: `Incomplete save — taste: ${tasteSaved ? 'saved' : 'not confirmed'}; recipe: ${recipeSaved ? 'saved' : 'not confirmed'}; project sync: ${projectSynced ? 'complete' : 'not confirmed'}`,
+        results,
+      });
     }
   });
 
