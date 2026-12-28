@@ -447,6 +447,18 @@ describe('Claude Agent SDK harness & Vercel AI subagent bridge', () => {
     assert.equal(inspectClaudeResult({ subtype: 'error_during_execution', is_error: true }), 'Claude Agent SDK: error_during_execution');
   });
 
+  it('records the actual SDK text-block-array tool response as successful', async () => {
+    const session = createHarnessSessionState();
+    const post = buildHarnessHooks(session, tmpRoot).PostToolUse![0].hooks[0];
+    await post({
+      hook_event_name: 'PostToolUse', tool_name: 'mcp__photocraft__get_state',
+      tool_response: [{ type: 'text', text: JSON.stringify({ mode: 'live', document: { width: 128, height: 128 } }) }],
+      tool_input: {}, tool_use_id: 'test-array', session_id: 'test-array',
+      transcript_path: '', cwd: tmpRoot,
+    }, 'test-array', { signal: new AbortController().signal });
+    assert.equal(session.loggedSteps.at(-1)?.ok, true);
+  });
+
   it('uses the requested model for the existing Claude CLI without requiring a second key', () => {
     const opts = buildClaudeQueryOptions({
       profileId: 'local-claude', mcpManager: mockMcp,
