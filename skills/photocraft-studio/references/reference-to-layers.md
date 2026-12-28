@@ -25,12 +25,12 @@ Never replicate a reference 1:1. Always change **all three**:
 3. **Layer 3 — Adjustments & Lighting:** Non-destructive adjustment layers (`layer.newAdjustmentLayer.curves`, `levels`, `hueSaturation`, `colorBalance`, `vibrance`, `brightnessContrast`, `photoFilter`, `gradientMap`).
 4. **Layer 4 — Arabic RTL Typography:** `add_styled_text_layer` (`direction: "rtl"`, `language: "ar"`, explicit newline before mixed English brand tokens when needed) + separate `layer.layerStyle.dropShadow` / `stroke`.
 
-## 4. Async Offline Subject Cutout Flow (`subject_cutout_offline`)
-1. Run `run_recipe("subject_cutout_offline", {...})` — exports `M3RG` via `mobde3.export` and starts `mobde3.task.start` (`op: "background.remove"`). Capture returned `task` ID.
-2. Poll `photocraft_call("mobde3.task.poll", {"task": "<id>"})` until `state == "done"` (handle `failed` / `cancelled`).
-3. Place cutout as a new layer: `photocraft_call("mobde3.addLayer", {"path": "<result.path>", "name": "Subject Cutout"})`.
-4. To extract a selection instead of a transparent layer, use `op: "subject.mask"` followed by `mobde3.selectFromMask` and `layer.layerMask.revealSelection`.
-5. For text-behind-subject, order layers bottom-to-top: `Background` -> `Headline Behind Subject` -> `Subject Cutout` (`layer.arrange.bringToFront` or `layer.moveTo`).
+## 4. Native Offline Subject Cutout Flow
+1. Run `run_recipe("subject_cutout_offline", {"subject_layer_name":"Subject Cutout"})` on the intended active pixel layer.
+2. Inspect the independent Subject Cutout layer and refine its edges if needed. The original is not erased; no asynchronous Mobde3 polling is required.
+3. To separate and clean, run `separate_subject_and_clean_bg` with the verified background layer name. Content-Aware Fill writes a new layer below the cutout.
+4. A failed/empty subject selection stops before copying pixels. Reconstructing an occluded background is approximate, so always inspect the exported preview.
+5. For text-behind-subject, order layers below the cutout and above the background.
 
 ## 5. Mandatory Verification Loop
 `get_state()` -> execute changes -> `get_preview()` -> inspect exported PNG visually -> fix any clipping, contrast, safe-zone, or BiDi wrap issue -> `save_document("...psd" or "...pcraft")` -> save proven workflows with `save_learned_recipe()`.

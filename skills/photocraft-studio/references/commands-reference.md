@@ -23,7 +23,7 @@ Not protocol methods in `0.24.6` (use engine commands via `engine.execute` inste
 - `document.inspect` — `{"document": index?}`
 - `layer.list` — `{"document": index?, "flat": bool}`
 - `file.new` — `{"width", "height", "mode": "rgb", "depth": 8, "background": "#rrggbb"}`
-- `mobde3.export` — `{"path": "<inside write root>.m3rg", "source": "composite", "composite": true, "region": "canvas"}` (writes `b"M3RG"` + u32 width + u32 height + RGBA bytes)
+- **Legacy only; not registered in current native build:** `mobde3.export` — `{"path": "<inside write root>.m3rg", "source": "composite", "composite": true, "region": "canvas"}` (writes `b"M3RG"` + u32 width + u32 height + RGBA bytes)
 - Disabled in automation mode: `file.export.quickExport`, `file.saveACopy`, `file.export.colorLookupTables` (even with `path` omitted).
 - Editable layered save/reopen verified via `app.save` / `app.open` (`.psd` and `.pcraft`, `warnings: []`, round-trip preserves `Type` and `Pixel` layers).
 
@@ -49,7 +49,7 @@ Not protocol methods in `0.24.6` (use engine commands via `engine.execute` inste
 - `yt_16_9`: `1280x720` (or `1920x1080` scaled), margins top `9%`, right `10%`, bottom `18%`, left `8%`. Avoid bottom-right YouTube timestamp badge (`x >= 80%`, `y >= 82%`).
 
 ## Mobde3 Commands
-- `mobde3.export`, `mobde3.addLayer`, `mobde3.selectFromMask`, `mobde3.task.start`, `mobde3.task.poll`, `mobde3.task.cancel`, `mobde3.signOut`, `mobde3.keys.status`.
+- **Legacy commands (not available on the current native build; do not dispatch):** `mobde3.export`, `mobde3.addLayer`, `mobde3.selectFromMask`, `mobde3.task.start`, `mobde3.task.poll`, `mobde3.task.cancel`, `mobde3.signOut`, `mobde3.keys.status`.
 
 ## Actions Commands (`actions.*`, 31 Commands in 0.24.6)
 Note: `actions.load` and `actions.replace` accept base64 `data` so automation clients do not hit ambient filesystem path guards. Prefer the MCP `run_action` tool, which reads from `studio-brain\actions\`, base64-encodes `data`, and defaults `replace: false`.

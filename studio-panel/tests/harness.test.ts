@@ -67,6 +67,7 @@ const {
   createHarnessSessionState,
   DISALLOWED_CODING_TOOLS,
   normalizeAnthropicBaseUrl,
+  inspectClaudeResult,
 } = await import('../server/claudeHarness.js');
 const {
   createVercelSubagentsMcpServer,
@@ -440,6 +441,20 @@ describe('Rust panel v2 REST API contract', () => {
 });
 
 describe('Claude Agent SDK harness & Vercel AI subagent bridge', () => {
+  it('does not report SDK budget or provider errors as success', () => {
+    assert.equal(inspectClaudeResult({ subtype: 'success', is_error: false }), undefined);
+    assert.equal(inspectClaudeResult({ subtype: 'error_max_budget_usd', is_error: true }), 'Claude Agent SDK: error_max_budget_usd');
+    assert.equal(inspectClaudeResult({ subtype: 'error_during_execution', is_error: true }), 'Claude Agent SDK: error_during_execution');
+  });
+
+  it('uses the requested model for the existing Claude CLI without requiring a second key', () => {
+    const opts = buildClaudeQueryOptions({
+      profileId: 'local-claude', mcpManager: mockMcp,
+      session: createHarnessSessionState(), modelOverride: 'hy4-flash',
+    });
+    assert.equal(opts.model, 'hy4-flash');
+    assert.equal(opts.strictMcpConfig, true);
+  });
   it('buildProfileEnv spreads process.env, clears ANTHROPIC_API_KEY, and strips /v1/messages', () => {
     assert.equal(
       normalizeAnthropicBaseUrl('https://opencode.ai/inference/go/anthropic/v1/messages/'),

@@ -17,6 +17,7 @@ import type { ResearchScoutService } from './researchScout.js';
 import {
   buildDirectVercelModel,
   DEFAULT_ROUTER_MODELS,
+  deterministicFastRoute,
   fastPreRoute,
   type FastRouteResult,
 } from './vercelSubagents.js';
@@ -164,6 +165,7 @@ export interface ChatResponse {
   loggedSequence: LoggedToolStep[];
   costUsd?: number;
   warning?: string;
+  error?: string;
 }
 
 function readCompactDoc(relPath: string, maxChars: number): string {
@@ -351,6 +353,25 @@ function buildVercelTools(mcp: McpManager, trace: ToolTraceItem[], collectedAsse
   };
 }
 
+function failedProviderChat(params: {
+  engine: ChatEngineType;
+  provider: string;
+  model: string;
+  error: string;
+  routeDecision: FastRouteResult;
+  info: PreflightInfo;
+  summaryText: string;
+  trace: ToolTraceItem[];
+  loggedSequence?: LoggedToolStep[];
+}): ChatResponse {
+  const { engine, provider, model, error, routeDecision, info, summaryText, trace, loggedSequence } = params;
+  return {
+    ok: false, engine, provider, model, router: engine + ':' + provider,
+    routeDecision, error, reply: error, toolTrace: trace, assets: [],
+    preflightSummary: summaryText, preflight: info, loggedSequence: loggedSequence ?? [],
+  };
+}
+
 async function runLocalStudioRouter(params: {
   req: ChatRequest;
   mcp: McpManager;
@@ -512,9 +533,12 @@ export async function runChat(
   const projectSlug = (req.projectSlug || '').trim();
   const jobKey = opts.jobKey ?? `chat:${projectSlug || 'default'}:${crypto.randomUUID()}`;
 
-  // 1. Run <1s fast pre-router + mandatory studio_preflight in parallel.
+  const requestedEngine = normalizeEngine(req.engine);
+  // Local Studio is explicitly selected: never send its prompt to a cloud pre-router.
   const [routeDecision, preflight] = await Promise.all([
-    fastPreRoute(lastUser, { hasReferenceAnalysis: Boolean(req.referenceAnalysis) }),
+    requestedEngine === 'local-studio'
+      ? deterministicFastRoute(lastUser, Boolean(req.referenceAnalysis))
+      : fastPreRoute(lastUser, { hasReferenceAnalysis: Boolean(req.referenceAnalysis) }),
     gatherPreflightContext(req, mcp, trace),
   ]);
 
@@ -526,7 +550,6 @@ export async function runChat(
     Date.now(),
   );
 
-  const requestedEngine = normalizeEngine(req.engine);
   const extraContext = buildContextBlocks(req, preflight.preflightData, routeDecision);
 
   if (requestedEngine === 'claude-agent') {
@@ -575,15 +598,13 @@ export async function runChat(
       };
     }
 
-    return runLocalStudioRouter({
-      req,
-      mcp,
-      routeDecision,
-      preflightData: preflight.preflightData,
-      info: preflight.info,
-      summaryText: preflight.summaryText,
-      trace,
-      warning: `Claude Agent SDK unavailable (${harnessRes.error}) — fell back to Local Studio router.`,
+    return failedProviderChat({
+      engine: 'claude-agent',
+      provider: harnessRes.profile,
+      model: harnessRes.model,
+      error: 'Claude Agent SDK unavailable: ' + harnessRes.error,
+      routeDecision, info: preflight.info, summaryText: preflight.summaryText, trace,
+      loggedSequence: harnessRes.loggedSteps,
     });
   }
 
@@ -624,15 +645,12 @@ export async function runChat(
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      return runLocalStudioRouter({
-        req,
-        mcp,
-        routeDecision,
-        preflightData: preflight.preflightData,
-        info: preflight.info,
-        summaryText: preflight.summaryText,
-        trace,
-        warning: `Vercel AI SDK unavailable (${msg}) — fell back to Local Studio router.`,
+      return failedProviderChat({
+        engine: 'vercel-ai',
+        provider: req.provider || 'openai-compatible',
+        model: req.model || '',
+        error: 'Vercel AI SDK unavailable: ' + msg,
+        routeDecision, info: preflight.info, summaryText: preflight.summaryText, trace,
       });
     }
   }
