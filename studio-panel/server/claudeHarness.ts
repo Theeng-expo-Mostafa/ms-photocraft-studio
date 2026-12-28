@@ -191,6 +191,25 @@ export function normalizeAnthropicBaseUrl(rawUrl: string): string {
  * Build the isolated options.env object for @anthropic-ai/claude-agent-sdk.
  * CRITICAL: ALWAYS spreads { ...process.env, ...profileEnv } and sets ANTHROPIC_API_KEY="" for proxy profiles.
  */
+/** Explicit PhotoCraft-only opt-in to Go through the already configured Claude CLI.
+ * No API token is copied and the caller cannot redirect the inherited auth helper.
+ */
+function localGoEnv(profileId: ClaudeProfileId): Record<string, string> | undefined {
+  if (profileId !== 'local-claude') return undefined;
+  const model = getSecretValue('CLAUDE_LOCAL_GO_MODEL').trim();
+  if (!model) return undefined;
+  if (!/^[a-z0-9][a-z0-9.-]*$/i.test(model)) {
+    throw new Error('CLAUDE_LOCAL_GO_MODEL must be a bare Go model ID');
+  }
+  return {
+    ANTHROPIC_BASE_URL: CLAUDE_PROVIDER_PROFILES['opencode-go'].baseUrl,
+    ANTHROPIC_MODEL: model,
+    ANTHROPIC_DEFAULT_OPUS_MODEL: model,
+    ANTHROPIC_DEFAULT_SONNET_MODEL: model,
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
+  };
+}
+
 export function buildProfileEnv(
   profileId: ClaudeProfileId,
   overrides: { baseUrl?: string; authToken?: string; model?: string } = {},
@@ -223,6 +242,7 @@ export function buildProfileEnv(
   return {
     ...process.env,
     ...profileEnv,
+    ...localGoEnv(profileId),
   };
 }
 
@@ -670,6 +690,7 @@ export function buildClaudeQueryOptions(params: {
 
   const plugins = getEnabledSdkPlugins();
   const customExe = getSecretValue('CLAUDE_CODE_EXECUTABLE').trim();
+  const goEnv = localGoEnv(params.profileId);
 
   const options: ClaudeQueryOptions = {
     cwd: PHOTOCRAFT_ROOT,
@@ -679,7 +700,9 @@ export function buildClaudeQueryOptions(params: {
     allowedTools,
     mcpServers,
     strictMcpConfig: true,
-    ...(params.modelOverride?.trim() ? { model: params.modelOverride.trim() } : {}),
+    ...(goEnv
+      ? { model: goEnv.ANTHROPIC_MODEL, settings: { env: goEnv } }
+      : params.modelOverride?.trim() ? { model: params.modelOverride.trim() } : {}),
     agents: buildNativeSubagents(),
     hooks: buildHarnessHooks(params.session, PHOTOCRAFT_ROOT, {
       requireCheckpoint: params.session.checkpointRequired,
@@ -819,7 +842,7 @@ export async function runClaudeHarnessChat(params: {
       ok: !session.incomplete,
       ...(session.incomplete ? { error: 'Visual review or knowledge synchronization incomplete' } : {}),
       profile: profileId,
-      model: String(options.env?.ANTHROPIC_MODEL || profile.defaultModel || 'local-claude'),
+      model: String(options.model || options.env?.ANTHROPIC_MODEL || profile.defaultModel || 'local-claude'),
       reply: session.incomplete ? 'Visual review or knowledge synchronization incomplete.' : finalText || 'Task completed via Claude Agent SDK harness.',
       loggedSteps: session.loggedSteps,
       costUsd: totalCostUsd,
@@ -828,7 +851,7 @@ export async function runClaudeHarnessChat(params: {
     return {
       ok: false,
       profile: profileId,
-      model: String(options.env?.ANTHROPIC_MODEL || profile.defaultModel || 'local-claude'),
+      model: String(options.model || options.env?.ANTHROPIC_MODEL || profile.defaultModel || 'local-claude'),
       reply: '',
       loggedSteps: session.loggedSteps,
       error: err instanceof Error ? err.message : String(err),
