@@ -1,3 +1,4 @@
+import { writeChatResponse } from './chatResponse.js';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -1000,12 +1001,9 @@ export function createApp(mcp: McpManager, options: CreateAppOptions = {}) {
       res.status(400).json({ ok: false, error: parsed.error.message });
       return;
     }
-    try {
-      const out = await runChat(parsed.data as ChatRequest, mcp, { researchService });
-      res.json(out);
-    } catch (err) {
-      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
-    }
+    await writeChatResponse(res, (abortController) =>
+      runChat(parsed.data as ChatRequest, mcp, { researchService, abortController }),
+    );
   });
 
   return app;

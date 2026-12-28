@@ -378,6 +378,7 @@ function decodeHookToolResponse(raw: unknown): { ok: boolean; data: Record<strin
   if (raw === null || raw === undefined) {
     return { ok: false, data: null };
   }
+  if (Array.isArray(raw)) return decodeHookToolResponse({ content: raw });
   if (typeof raw === 'string') {
     try {
       const parsed = JSON.parse(raw);
@@ -660,6 +661,7 @@ export function buildClaudeQueryOptions(params: {
   modelOverride?: string;
   maxTurns?: number;
   maxBudgetUsd?: number;
+  abortController?: AbortController;
   researchService?: ResearchScoutService;
   jobKey?: string;
 }): ClaudeQueryOptions {
@@ -725,6 +727,7 @@ export function buildClaudeQueryOptions(params: {
       },
     }),
     plugins,
+    ...(params.abortController ? { abortController: params.abortController } : {}),
     maxTurns: params.maxTurns ?? DEFAULT_MAX_TURNS,
     maxBudgetUsd: params.maxBudgetUsd ?? DEFAULT_MAX_BUDGET_USD,
     permissionMode: 'bypassPermissions',
@@ -750,6 +753,7 @@ export async function runClaudeHarnessChat(params: {
   model?: string;
   mcpManager: McpManager;
   extraContext?: string[];
+  abortController?: AbortController;
   preflightAlreadyDone?: boolean;
   preflightSnapshot?: PreflightSnapshot | null;
   projectSlug?: string;
@@ -798,6 +802,7 @@ export async function runClaudeHarnessChat(params: {
     baseUrlOverride: params.baseUrl,
     authTokenOverride: params.apiKey,
     modelOverride: params.model,
+    abortController: params.abortController,
     researchService: params.researchService,
     jobKey: params.jobKey,
   });

@@ -526,7 +526,7 @@ function normalizeEngine(raw?: string): ChatEngineType {
 export async function runChat(
   req: ChatRequest,
   mcp: McpManager,
-  opts: { researchService?: ResearchScoutService; jobKey?: string } = {},
+  opts: { researchService?: ResearchScoutService; jobKey?: string; abortController?: AbortController } = {},
 ): Promise<ChatResponse> {
   const trace: ToolTraceItem[] = [];
   const lastUser = [...req.messages].reverse().find((m) => m.role === 'user')?.content?.trim() || '';
@@ -564,6 +564,7 @@ export async function runChat(
       model: req.model,
       mcpManager: mcp,
       extraContext,
+      abortController: opts.abortController,
       preflightAlreadyDone: preflight.info.ok,
       preflightSnapshot,
       projectSlug: projectSlug || undefined,
@@ -575,7 +576,7 @@ export async function runChat(
       trace.push({
         tool: step.tool,
         args: step.args,
-        ok: true,
+        ok: step.ok !== false,
         summary: step.durationMs !== undefined ? `${step.durationMs}ms` : 'ok',
       });
     }
