@@ -35,7 +35,7 @@ Cross-platform **MCP Server, Interactive Arabic RTL Studio Panel, Multi-Provider
 ## 17 MCP Tools (`photocraft-mcp v1.2.0`)
 
 1. `get_state` — Mode (`live`/`headless`), root path, session, document dimensions, layer stack, `CRAFT_FONT_STORE` summary
-2. `get_preview` — Composite PNG export (`mobde3.export` M3RG -> Pillow PNG) or `mode="ui"` (`ui.screenshot`)
+2. `get_preview` — Composite PNG export (scoped `app.save` in live mode; `doc.render` in headless mode) or `mode="ui"` (`ui.screenshot`)
 3. `open_file` — Open image or `.psd`/`.psb`/`.pcraft` inside `PHOTOCRAFT_ROOT` via `app.open`
 4. `save_document` — Save editable layered `.psd`/`.psb`/`.pcraft` via `app.save`
 5. `search_fonts` — Local `CRAFT_FONT_STORE` + Arabic-priority Google Fonts catalog

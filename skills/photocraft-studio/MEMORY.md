@@ -4,7 +4,7 @@
 - Initialized local scoped skill under `E:\Programs\PhotoCraft-Mobde3\skills\photocraft-studio\` (not mirrored globally).
 - Confirmed `CRAFT_FONT_STORE` detects `IBM Plex Sans Arabic` Regular (400) and Bold (700) directly from `fonts/`.
 - Confirmed `type.fonts.catalog` and `type.fonts.install` are absent in `0.24.6`.
-- Confirmed `file.export.quickExport` and `file.saveACopy` are blocked in automation mode; `mobde3.export` (`M3RG` composite) + Pillow PNG and `ui.screenshot` are the working export paths.
+- Confirmed `file.export.quickExport` and `file.saveACopy` are blocked in automation mode; scoped `app.save` PNG exports and `ui.screenshot` are the working live paths on the current native build. The legacy `mobde3.export` is not available there.
 - Confirmed Arabic RTL shaping (`direction: "rtl"`, `language: "ar"`), stroke, and drop shadow render accurately in `PhotoCraftData/test_rtl.png`.
 - Rule enforced: English-only internal files/tool calls, Arabic/Egyptian Arabic user interaction, Arabic RTL canvas text supported.
 - Confirmed `CRAFT_FONT_STORE` scans `fonts/custom/` recursively (`192` -> `195` families: `Tajawal`, `Amiri`, `Lalezar` all detected). Keeping `target="custom"` as default in `install_font`.
