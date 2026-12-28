@@ -455,6 +455,30 @@ describe('Claude Agent SDK harness & Vercel AI subagent bridge', () => {
     assert.equal(opts.model, 'hy4-flash');
     assert.equal(opts.strictMcpConfig, true);
   });
+  it('uses an app-scoped Go model with the existing Claude auth helper, not stale UI provider fields', () => {
+    const prior = process.env.CLAUDE_LOCAL_GO_MODEL;
+    try {
+      process.env.CLAUDE_LOCAL_GO_MODEL = 'hy4-flash';
+      const opts = buildClaudeQueryOptions({
+        profileId: 'local-claude', mcpManager: mockMcp,
+        session: createHarnessSessionState(), modelOverride: 'perplexity/stale-ui-model',
+      });
+      assert.equal(opts.model, 'hy4-flash');
+      assert.equal(opts.env?.ANTHROPIC_BASE_URL, 'https://opencode.ai/inference/go/anthropic');
+      assert.deepEqual((opts.settings as {env?: unknown}).env, {
+        ANTHROPIC_BASE_URL: 'https://opencode.ai/inference/go/anthropic',
+        ANTHROPIC_MODEL: 'hy4-flash',
+        ANTHROPIC_DEFAULT_OPUS_MODEL: 'hy4-flash',
+        ANTHROPIC_DEFAULT_SONNET_MODEL: 'hy4-flash',
+        ANTHROPIC_DEFAULT_HAIKU_MODEL: 'hy4-flash',
+      });
+      assert.ok(!Object.hasOwn((opts.settings as {env: object}).env, 'ANTHROPIC_AUTH_TOKEN'));
+    } finally {
+      if (prior === undefined) delete process.env.CLAUDE_LOCAL_GO_MODEL;
+      else process.env.CLAUDE_LOCAL_GO_MODEL = prior;
+    }
+  });
+
   it('buildProfileEnv spreads process.env, clears ANTHROPIC_API_KEY, and strips /v1/messages', () => {
     assert.equal(
       normalizeAnthropicBaseUrl('https://opencode.ai/inference/go/anthropic/v1/messages/'),
