@@ -678,6 +678,8 @@ export function buildClaudeQueryOptions(params: {
     disallowedTools: [...DISALLOWED_CODING_TOOLS],
     allowedTools,
     mcpServers,
+    strictMcpConfig: true,
+    ...(params.modelOverride?.trim() ? { model: params.modelOverride.trim() } : {}),
     agents: buildNativeSubagents(),
     hooks: buildHarnessHooks(params.session, PHOTOCRAFT_ROOT, {
       requireCheckpoint: params.session.checkpointRequired,
@@ -709,6 +711,12 @@ export function buildClaudeQueryOptions(params: {
   };
 
   return options;
+}
+
+export function inspectClaudeResult(msg: { subtype: string; is_error?: boolean }): string | undefined {
+  return msg.subtype === 'success' && !msg.is_error
+    ? undefined
+    : 'Claude Agent SDK: ' + msg.subtype;
 }
 
 export async function runClaudeHarnessChat(params: {
@@ -773,11 +781,15 @@ export async function runClaudeHarnessChat(params: {
 
   let finalText = '';
   let totalCostUsd: number | undefined;
+  let resultReceived = false;
+  let resultError: string | undefined;
 
   try {
     const stream = query({ prompt: params.prompt, options });
     for await (const msg of stream) {
       if (msg.type === 'result') {
+        resultReceived = true;
+        resultError = inspectClaudeResult(msg);
         if ('result' in msg && typeof msg.result === 'string' && msg.result.trim()) {
           finalText = msg.result.trim();
         }
@@ -795,6 +807,14 @@ export async function runClaudeHarnessChat(params: {
       }
     }
 
+    if (!resultReceived || resultError) {
+      return {
+        ok: false, profile: profileId,
+        model: String(options.model || options.env?.ANTHROPIC_MODEL || profile.defaultModel || 'local-claude'),
+        reply: '', loggedSteps: session.loggedSteps, costUsd: totalCostUsd,
+        error: resultError || 'Claude Agent SDK ended without a result',
+      };
+    }
     return {
       ok: !session.incomplete,
       ...(session.incomplete ? { error: 'Visual review or knowledge synchronization incomplete' } : {}),

@@ -539,7 +539,11 @@ def run_object_removal(
         used_engine = "fast-inpaint-cv2" if (cv2 is not None and np is not None) else "fast-inpaint-pil"
         fallback_reason = ""
 
-        if req_mode in ("auto", "lama-onnx"):
+        if req_mode == "auto":
+            # Do not load an optional AI model automatically.
+            fallback_reason = "Using lightweight inpaint without AI model inference."
+
+        if req_mode == "lama-onnx":
             model_ok = lama_model_path is not None and Path(lama_model_path).is_file()
             if model_ok and np is not None:
                 try:
@@ -552,10 +556,13 @@ def run_object_removal(
                     inputs = session.get_inputs()
                     feed = {inputs[0].name: img_arr, inputs[1].name: mask_arr}
                     pred = session.run(None, feed)[0][0].transpose(1, 2, 0)
-                    if float(pred.max()) <= 1.5:
-                        pred = pred * 255.0
+                    if pred.shape != (512, 512, 3) or not np.isfinite(pred).all():
+                        raise ValueError("Invalid LaMa output shape or values")
+                    # The pinned fp32 ONNX port returns RGB values in 0..255.
                     pred_u8 = np.clip(pred, 0, 255).astype(np.uint8)
-                    out_img = Image.fromarray(pred_u8, mode="RGB").resize((orig_w, orig_h), Image.Resampling.BILINEAR)
+                    fill = Image.fromarray(pred_u8, mode="RGB").resize((orig_w, orig_h), Image.Resampling.BILINEAR)
+                    # Never resample or replace pixels outside the requested binary mask.
+                    out_img = Image.composite(fill, rgb, mask.point(lambda p: 255 if p > 127 else 0))
                     Path(output_path).parent.mkdir(parents=True, exist_ok=True)
                     out_img.save(output_path, format="PNG")
                     return {
@@ -568,13 +575,10 @@ def run_object_removal(
                         "fallback_reason": "",
                     }
                 except Exception as exc:
-                    if req_mode == "lama-onnx":
-                        fallback_reason = f"lama-onnx failed ({exc}); fell back to {used_engine}"
-                    else:
-                        fallback_reason = f"lama-onnx unavailable ({exc}); using {used_engine}"
+                    raise RuntimeError(f"LaMa ONNX inference failed: {exc}") from exc
             else:
                 reason = "mobde3/models/lama_fp32.onnx not present locally" if not model_ok else "numpy not installed"
-                fallback_reason = f"{reason}; using {used_engine}"
+                raise RuntimeError(f"LaMa ONNX unavailable: {reason}")
 
         out_img = fast_inpaint_image(rgb, mask)
         Path(output_path).parent.mkdir(parents=True, exist_ok=True)

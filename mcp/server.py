@@ -1299,12 +1299,21 @@ def tool_run_recipe(args: dict[str, Any]) -> dict[str, Any]:
         else:
             res = tool_photocraft_call({"method": action, "params": resolved_p})
             ok = bool(res.get("ok"))
+            if action == "select.subject" and ok and not (res.get("result") or {}).get("selected"):
+                # An empty selection must not turn Layer Via Copy into a full-layer copy.
+                ok = False
+                res = {**res, "ok": False, "error": "No subject selected; refine the selection manually."}
+            if action == "select.deselect" and not ok and res.get("errorCode") == "command_disabled" and res.get("reason") == "no selection":
+                # Live Layer Via Copy may clear selection itself; the desired state already holds.
+                trace.append({"step": idx, "action": action, "ok": True, "skipped": "already deselected"})
+                continue
             trace.append({"step": idx, "action": action, "ok": ok, "response": res})
             if not ok:
                 return {
                     "ok": False,
                     "recipe": recipe_name,
                     "failed_step": idx,
+                    "message": f"Recipe {recipe_name}, step {idx + 1} ({action}): {res.get('error', 'command failed')}",
                     "hint": "Call photocraft_call('edit.undo') if needed to revert partial changes.",
                     "trace": trace,
                 }
@@ -2285,7 +2294,10 @@ def tool_insert_asset_layer(args: dict[str, Any]) -> dict[str, Any]:
     asset_path = Path(resolved["path"])
     cutout_info: dict[str, Any] = {"applied": False}
     if auto_cutout and asset_path.suffix.lower() != ".svg":
-        isnet_path = ROOT / "mobde3" / "models" / "isnet-general-use.onnx"
+        model_root = ROOT / "mobde3" / "models"
+        isnet_path = model_root / "isnet-general-use" / "isnet-general-use.onnx"
+        if not isnet_path.is_file():
+            isnet_path = model_root / "isnet-general-use.onnx"
         cutout_out = assets_dir / f"{asset_path.stem}_cutout.png"
         cutout_info = studio_extensions.try_isnet_cutout(asset_path, cutout_out, model_path=isnet_path)
         if cutout_info.get("applied"):
@@ -3115,7 +3127,7 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "remove_masked_object",
-        "description": "Remove a masked object using mobde3/models/lama_fp32.onnx via onnxruntime/DirectML (zero PyTorch), with automatic lightweight OpenCV/PIL fast-inpaint fallback.",
+        "description": "Remove a masked object. Auto/fast-inpaint uses lightweight OpenCV/PIL; explicit lama-onnx uses the optional local CPU ONNX model (slower, zero PyTorch).",
         "inputSchema": {
             "type": "object",
             "properties": {
